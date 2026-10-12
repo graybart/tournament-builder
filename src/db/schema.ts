@@ -1,0 +1,225 @@
+import {
+  pgTable,
+  pgEnum,
+  integer,
+  text,
+  boolean,
+  date,
+  timestamp,
+  jsonb,
+  primaryKey,
+  uniqueIndex,
+  index,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import type {
+  MatchFormat,
+  SetScore,
+  SlotSource,
+  StageConfig,
+  TournamentSettings,
+} from "@/engine/types";
+
+const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
+const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
+
+export const stageType = pgEnum("stage_type", ["pool", "swiss", "bracket"]);
+export const matchStatus = pgEnum("match_status", ["scheduled", "live", "final"]);
+export const seedSource = pgEnum("seed_source", ["auto", "manual"]);
+
+export const tournaments = pgTable("tournaments", {
+  id: id(),
+  slug: text().notNull().unique(),
+  name: text().notNull(),
+  venue: text().notNull().default(""),
+  startDate: date().notNull(),
+  endDate: date().notNull(),
+  timezone: text().notNull().default("America/New_York"),
+  isActive: boolean().notNull().default(false),
+  settings: jsonb().$type<TournamentSettings>().notNull(),
+  /** Bumped on every write; public pages poll this as an ETag. */
+  revision: integer().notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  // Only one tournament may be active at a time.
+  uniqueIndex("one_active_tournament").on(t.isActive).where(sql`${t.isActive}`),
+]);
+
+export const divisions = pgTable(
+  "divisions",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    sortOrder: integer().notNull().default(0),
+  },
+  (t) => [index().on(t.tournamentId)],
+);
+
+export const courts = pgTable(
+  "courts",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    sortOrder: integer().notNull().default(0),
+  },
+  (t) => [index().on(t.tournamentId)],
+);
+
+export const teams = pgTable(
+  "teams",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    divisionId: integer()
+      .notNull()
+      .references(() => divisions.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    club: text().notNull().default(""),
+    /** Pre-tournament seed (1 = strongest). Used to snake teams into pools. */
+    seed: integer(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.tournamentId), index().on(t.divisionId)],
+);
+
+export const stages = pgTable(
+  "stages",
+  {
+    id: id(),
+    divisionId: integer()
+      .notNull()
+      .references(() => divisions.id, { onDelete: "cascade" }),
+    type: stageType().notNull(),
+    name: text().notNull(),
+    sortOrder: integer().notNull().default(0),
+    matchFormat: jsonb().$type<MatchFormat>().notNull(),
+    config: jsonb().$type<StageConfig>().notNull(),
+    /** Scheduled start for this stage's first matches (court queues begin here). */
+    startsAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index().on(t.divisionId)],
+);
+
+export const pools = pgTable(
+  "pools",
+  {
+    id: id(),
+    stageId: integer()
+      .notNull()
+      .references(() => stages.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    sortOrder: integer().notNull().default(0),
+  },
+  (t) => [index().on(t.stageId)],
+);
+
+export const poolTeams = pgTable(
+  "pool_teams",
+  {
+    poolId: integer()
+      .notNull()
+      .references(() => pools.id, { onDelete: "cascade" }),
+    teamId: integer()
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    position: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.poolId, t.teamId] }), index().on(t.teamId)],
+);
+
+export const bracketSeeds = pgTable(
+  "bracket_seeds",
+  {
+    stageId: integer()
+      .notNull()
+      .references(() => stages.id, { onDelete: "cascade" }),
+    seed: integer().notNull(),
+    teamId: integer().references(() => teams.id, { onDelete: "set null" }),
+    source: seedSource().notNull().default("auto"),
+  },
+  (t) => [primaryKey({ columns: [t.stageId, t.seed] })],
+);
+
+export const matches = pgTable(
+  "matches",
+  {
+    id: id(),
+    stageId: integer()
+      .notNull()
+      .references(() => stages.id, { onDelete: "cascade" }),
+    poolId: integer().references(() => pools.id, { onDelete: "cascade" }),
+    /** Display number within the tournament, e.g. "M14". */
+    number: integer().notNull().default(0),
+    round: integer().notNull().default(1),
+    /** Position within a bracket round (0-based). */
+    bracketPos: integer(),
+    teamAId: integer().references(() => teams.id, { onDelete: "set null" }),
+    teamBId: integer().references(() => teams.id, { onDelete: "set null" }),
+    teamASource: jsonb().$type<SlotSource>(),
+    teamBSource: jsonb().$type<SlotSource>(),
+    workTeamId: integer().references(() => teams.id, { onDelete: "set null" }),
+    courtId: integer().references(() => courts.id, { onDelete: "set null" }),
+    /** Order on its court's queue. */
+    queueOrder: integer(),
+    estStart: timestamp({ withTimezone: true }),
+    actualStart: timestamp({ withTimezone: true }),
+    actualEnd: timestamp({ withTimezone: true }),
+    sets: jsonb().$type<SetScore[]>().notNull().default([]),
+    status: matchStatus().notNull().default("scheduled"),
+    /** Set when an upstream correction may have invalidated this match. */
+    needsReview: boolean().notNull().default(false),
+    finalizedAt: timestamp({ withTimezone: true }),
+    /** Set when a score changes after it was first finalized ("Updated" flag). */
+    scoreChangedAt: timestamp({ withTimezone: true }),
+    /** Optimistic-concurrency counter for score entry. */
+    version: integer().notNull().default(0),
+    /** Fields an organizer pinned by hand, so automation won't overwrite them. */
+    overrides: jsonb().$type<{ teams?: boolean; court?: boolean; time?: boolean; work?: boolean }>()
+      .notNull()
+      .default({}),
+  },
+  (t) => [
+    index().on(t.stageId),
+    index().on(t.poolId),
+    index().on(t.courtId),
+    index().on(t.teamAId),
+    index().on(t.teamBId),
+  ],
+);
+
+export const scoreAudit = pgTable(
+  "score_audit",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    matchId: integer()
+      .notNull()
+      .references(() => matches.id, { onDelete: "cascade" }),
+    actor: text().notNull(),
+    before: jsonb().$type<{ sets: SetScore[]; status: string }>().notNull(),
+    after: jsonb().$type<{ sets: SetScore[]; status: string }>().notNull(),
+    reason: text(),
+    at: createdAt(),
+  },
+  (t) => [index().on(t.tournamentId), index().on(t.matchId)],
+);
+
+export type Tournament = typeof tournaments.$inferSelect;
+export type Division = typeof divisions.$inferSelect;
+export type Court = typeof courts.$inferSelect;
+export type Team = typeof teams.$inferSelect;
+export type Stage = typeof stages.$inferSelect;
+export type Pool = typeof pools.$inferSelect;
+export type Match = typeof matches.$inferSelect;
+export type ScoreAudit = typeof scoreAudit.$inferSelect;
