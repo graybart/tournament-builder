@@ -9,7 +9,7 @@ TypeScript, Tailwind, Drizzle ORM, and Postgres (Neon). Deploys to Vercel.
 | --- | --- | --- |
 | a | Data model, admin auth, teams and pools | ✅ |
 | b | Pool schedule generation, court queues | ✅ |
-| c | Score entry, standings, tiebreakers | ⏳ |
+| c | Score entry, standings, tiebreakers | ✅ |
 | d | Swiss rounds, bracket seeding and display | ⏳ |
 | e | Public team, pool, and court views | ⏳ |
 | f | Full tests and deploy guide | ⏳ |
@@ -51,6 +51,7 @@ pnpm db:generate  # create a new migration after editing src/db/schema.ts
 pnpm db:studio    # browse the database
 pnpm db:seed --format pool-swiss-bracket   # demo with a Swiss stage
 pnpm db:seed --no-schedule                 # demo without the pool schedule
+pnpm db:seed --played 0                    # schedule only, no results (default: 3 rounds final, 4th live)
 ```
 
 ## How scheduling works
@@ -63,6 +64,20 @@ pnpm db:seed --no-schedule                 # demo without the pool schedule
   stage start or a pinned "don't start before" time. Real start/end times take over once matches are played.
 - **Conflicts:** double-booking (playing or working in two places at once) is an error. Switching courts with no
   break, or three matches in a row, is a warning. Back-to-back on the same court is listed separately as normal.
+
+## How scoring and standings work
+
+- **Score entry** (Scores tab): pick your court once (remembered on that phone), tap a match, type set scores
+  (the cursor jumps after two digits), save as live or final. Unusual scores (25–24, a set below 25) ask
+  "Save anyway?" instead of blocking, since point caps and time limits aren't enforced by the app.
+- **Two organizers, one match:** saves carry a version number. If someone else saved first you see their
+  scores and choose to keep theirs or overwrite.
+- **Corrections:** editing a final match flags it "Updated" for the public site and records who changed what,
+  when, and why on the Log tab.
+- **Standings:** only final matches count. Tiebreakers run in the order set on the Settings tab. When a
+  tiebreaker splits a tied group, any smaller group that's still tied starts over at the first tiebreaker, so
+  head-to-head applies as soon as a tie is down to two teams. Every broken tie gets a plain-English note. A tie
+  nothing can break is marked with * and the pool asks for a manual order.
 
 ## Project layout
 

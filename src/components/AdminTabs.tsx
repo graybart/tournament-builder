@@ -10,13 +10,16 @@ export function AdminTabs({ tid }: { tid: number }) {
     { href: `${base}/teams`, label: "Teams" },
     { href: `${base}/pools`, label: "Pools" },
     { href: `${base}/schedule`, label: "Schedule" },
-    // Scores, Standings, Brackets, Audit arrive in later phases.
+    { href: `${base}/scores`, label: "Scores" },
+    { href: `${base}/standings`, label: "Standings" },
+    { href: `${base}/audit`, label: "Log" },
+    // Brackets arrive in phase (d).
   ];
   return (
     <nav aria-label="Tournament sections" className="-mx-4 mb-6 overflow-x-auto border-b-2 border-navy/10 px-4">
       <ul className="flex gap-1">
         {tabs.map((t) => {
-          const active = pathname === t.href;
+          const active = t.href === base ? pathname === base : pathname.startsWith(t.href);
           return (
             <li key={t.href}>
               <Link

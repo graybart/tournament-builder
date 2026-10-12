@@ -1,0 +1,1 @@
+ALTER TABLE "pools" ADD COLUMN "rank_override" jsonb;

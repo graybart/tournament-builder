@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./client";
-import { courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
+import { courts, divisions, matches, pools, poolTeams, scoreAudit, stages, teams, tournaments } from "./schema";
 
 export async function listTournaments() {
   return db.select().from(tournaments).orderBy(sql`${tournaments.startDate} desc`, asc(tournaments.id));
@@ -105,3 +105,54 @@ export async function getScheduleView(tournamentId: number) {
 }
 
 export type ScheduleView = NonNullable<Awaited<ReturnType<typeof getScheduleView>>>;
+
+/** Pool stage + pools + membership + matches, for standings. */
+export async function getPoolStageData(tournamentId: number) {
+  const tournament = await getTournament(tournamentId);
+  if (!tournament) return null;
+  const [row] = await db
+    .select({ stage: stages })
+    .from(stages)
+    .innerJoin(divisions, eq(divisions.id, stages.divisionId))
+    .where(and(eq(divisions.tournamentId, tournamentId), eq(stages.type, "pool")))
+    .orderBy(asc(stages.sortOrder))
+    .limit(1);
+  const stage = row?.stage ?? null;
+  const teamRows = await db.select().from(teams).where(eq(teams.tournamentId, tournamentId));
+  if (!stage) return { tournament, stage, pools: [], members: [], matches: [], teams: teamRows };
+  const poolRows = await db.select().from(pools).where(eq(pools.stageId, stage.id)).orderBy(asc(pools.sortOrder), asc(pools.id));
+  const [members, matchRows] = await Promise.all([
+    poolRows.length
+      ? db.select().from(poolTeams).where(inArray(poolTeams.poolId, poolRows.map((p) => p.id))).orderBy(asc(poolTeams.position))
+      : Promise.resolve([] as (typeof poolTeams.$inferSelect)[]),
+    db.select().from(matches).where(eq(matches.stageId, stage.id)).orderBy(asc(matches.number)),
+  ]);
+  return { tournament, stage, pools: poolRows, members, matches: matchRows, teams: teamRows };
+}
+
+/** One match with everything the score-entry screen needs. */
+export async function getMatchForScoring(tournamentId: number, matchId: number) {
+  const [row] = await db
+    .select({ m: matches, stage: stages, court: courts, pool: pools })
+    .from(matches)
+    .innerJoin(stages, eq(stages.id, matches.stageId))
+    .innerJoin(divisions, eq(divisions.id, stages.divisionId))
+    .leftJoin(courts, eq(courts.id, matches.courtId))
+    .leftJoin(pools, eq(pools.id, matches.poolId))
+    .where(and(eq(matches.id, matchId), eq(divisions.tournamentId, tournamentId)));
+  if (!row) return null;
+  const ids = [row.m.teamAId, row.m.teamBId, row.m.workTeamId].filter((x): x is number => x !== null);
+  const teamRows = ids.length ? await db.select().from(teams).where(inArray(teams.id, ids)) : [];
+  const name = (id: number | null) => (id ? (teamRows.find((t) => t.id === id)?.name ?? "?") : "TBD");
+  return { ...row, teamA: name(row.m.teamAId), teamB: name(row.m.teamBId), work: row.m.workTeamId ? name(row.m.workTeamId) : null };
+}
+
+export async function getAuditLog(tournamentId: number, matchId?: number) {
+  return db
+    .select({ a: scoreAudit, number: matches.number, teamAId: matches.teamAId, teamBId: matches.teamBId })
+    .from(scoreAudit)
+    .innerJoin(matches, eq(matches.id, scoreAudit.matchId))
+    .where(and(eq(scoreAudit.tournamentId, tournamentId), matchId ? eq(scoreAudit.matchId, matchId) : undefined))
+    .orderBy(sql`${scoreAudit.id} desc`)
+    .limit(500);
+}

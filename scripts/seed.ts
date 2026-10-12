@@ -4,6 +4,7 @@
  *   pnpm db:seed                          # pools -> bracket (default)
  *   pnpm db:seed --format pool-swiss-bracket
  *   pnpm db:seed --no-schedule            # teams and pools only
+ *   pnpm db:seed --played 3               # rounds of pool play already final (default 3 of 6; 0 = none)
  *
  * Re-running replaces the demo tournament (matched by slug) and makes it the active one.
  * Later phases extend this script with schedules, scores, and brackets.
@@ -18,6 +19,7 @@ import postgres from "postgres";
 import * as schema from "../src/db/schema";
 import { orderBySeed, poolName, poolSizes, snakeDistribute } from "../src/engine/pools";
 import { generatePoolSchedule } from "../src/db/schedule";
+import { saveScore } from "../src/db/scores";
 import type { Tx } from "../src/db/client";
 import { DEFAULT_POOL_FORMAT, DEFAULT_SETTINGS, defaultTiebreakers, type TournamentFormat } from "../src/engine/types";
 
@@ -28,6 +30,24 @@ const fmtArg = args[args.indexOf("--format") + 1];
 const format: TournamentFormat = fmtArg === "pool-swiss-bracket" ? "pool_swiss_bracket" : "pool_bracket";
 
 const withSchedule = !args.includes("--no-schedule");
+const playedArg = args.indexOf("--played");
+const playedRounds = playedArg >= 0 ? Number(args[playedArg + 1] ?? 3) : 3;
+
+// Deterministic RNG so every seed run produces the same results.
+let rngState = 20261017;
+const rand = () => {
+  rngState = (rngState * 1103515245 + 12345) % 2147483648;
+  return rngState / 2147483648;
+};
+/** A realistic set: stronger team (lower seed) wins more often; occasional extra points. */
+function playSet(seedA: number, seedB: number, target: number) {
+  const pA = 0.5 + Math.max(-0.35, Math.min(0.35, (seedB - seedA) * 0.03));
+  const aWins = rand() < pA;
+  const extended = rand() < 0.15;
+  const win = extended ? target + 1 + Math.floor(rand() * 3) : target;
+  const lose = extended ? win - 2 : Math.max(8, target - 2 - Math.floor(rand() * 12));
+  return aWins ? { a: win, b: lose } : { a: lose, b: win };
+}
 const SLUG = "demo-classic";
 const POOLS = 6;
 const COURTS = 6;
@@ -122,9 +142,46 @@ await db.transaction(async (tx) => {
 
   const matchCount = withSchedule ? await generatePoolSchedule(tx as unknown as Tx, t!.id) : 0;
 
+  // Play the first N rounds on every court (final), and start the next round (live).
+  let finals = 0;
+  if (withSchedule && playedRounds > 0) {
+    const seedOf = new Map(teamRows.map((tm) => [tm.id, tm.seed ?? 99]));
+    const scheduled = await tx.select().from(schema.matches).where(eq(schema.matches.stageId, stage!.id));
+    const start = new Date(`${date}T08:00:00-04:00`).getTime();
+    for (const m of scheduled.sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0))) {
+      const q = m.queueOrder ?? 0;
+      if (q > playedRounds) continue;
+      const sA = seedOf.get(m.teamAId!)!;
+      const sB = seedOf.get(m.teamBId!)!;
+      const sets = [playSet(sA, sB, 25), playSet(sA, sB, 25)];
+      const isLive = q === playedRounds;
+      const at = new Date(start + q * 50 * 60_000 + (isLive ? 10 : 45) * 60_000);
+      // Mark live at its start, then final 45 minutes later (gives realistic actual times).
+      await saveScore(tx as unknown as Tx, t!.id, {
+        matchId: m.id,
+        sets: isLive ? [sets[0]!] : [],
+        status: "live",
+        expectedVersion: m.version,
+        actor: "Seed script",
+        now: new Date(start + q * 50 * 60_000),
+      });
+      if (!isLive) {
+        await saveScore(tx as unknown as Tx, t!.id, {
+          matchId: m.id,
+          sets,
+          status: "final",
+          expectedVersion: m.version + 1,
+          actor: "Seed script",
+          now: at,
+        });
+        finals++;
+      }
+    }
+  }
+
   console.log(
     `Seeded "${t!.name}" (${format}) on ${date}: ${teamRows.length} teams, pools of [${sizes.join(", ")}], ${COURTS} courts` +
-      (withSchedule ? `, ${matchCount} pool matches starting 8:00 AM.` : "."),
+      (withSchedule ? `, ${matchCount} pool matches starting 8:00 AM (${finals} final).` : "."),
   );
 });
 

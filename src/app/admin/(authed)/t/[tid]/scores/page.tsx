@@ -1,0 +1,48 @@
+import { notFound } from "next/navigation";
+import { getScheduleView } from "@/db/queries";
+import { formatSets } from "@/engine/score";
+import { formatTime } from "@/lib/time";
+import { ScoresList, type ListMatch } from "./ScoresList";
+
+export const dynamic = "force-dynamic";
+
+export default async function ScoresPage({ params }: { params: Promise<{ tid: string }> }) {
+  const view = await getScheduleView(Number((await params).tid));
+  if (!view) notFound();
+  const { tournament: t, courts, teams, pools, stages, matches } = view;
+  const name = new Map(teams.map((x) => [x.id, x.name]));
+  const courtName = new Map(courts.map((c) => [c.id, c.name]));
+  const courtOrder = new Map(courts.map((c, i) => [c.id, i]));
+  const label = (m: (typeof matches)[number]) =>
+    m.poolId ? (pools.find((p) => p.id === m.poolId)?.name ?? "") : (stages.find((s) => s.id === m.stageId)?.name ?? "");
+
+  const list: ListMatch[] = matches
+    .slice()
+    .sort(
+      (a, b) =>
+        (a.estStart?.getTime() ?? Infinity) - (b.estStart?.getTime() ?? Infinity) ||
+        (courtOrder.get(a.courtId ?? -1) ?? 99) - (courtOrder.get(b.courtId ?? -1) ?? 99),
+    )
+    .map((m) => ({
+      id: m.id,
+      number: m.number,
+      courtId: m.courtId,
+      court: m.courtId ? (courtName.get(m.courtId) ?? "") : "No court",
+      label: label(m),
+      time: formatTime(m.actualStart ?? m.estStart, t.timezone),
+      teamA: m.teamAId ? (name.get(m.teamAId) ?? "?") : "TBD",
+      teamB: m.teamBId ? (name.get(m.teamBId) ?? "?") : "TBD",
+      status: m.status,
+      score: formatSets(m.sets),
+      needsReview: m.needsReview,
+    }));
+
+  if (list.length === 0) {
+    return <p className="card">No matches yet. Generate the pool schedule on the Schedule tab first.</p>;
+  }
+  return (
+    <div className="mx-auto max-w-xl">
+      <ScoresList tid={t.id} courts={courts.map((c) => ({ id: c.id, name: c.name }))} matches={list} />
+    </div>
+  );
+}

@@ -118,6 +118,8 @@ export const pools = pgTable(
       .references(() => stages.id, { onDelete: "cascade" }),
     name: text().notNull(),
     sortOrder: integer().notNull().default(0),
+    /** Organizer's manual finishing order (team ids, best first). Overrides computed standings. */
+    rankOverride: jsonb().$type<number[]>(),
   },
   (t) => [index().on(t.stageId)],
 );
