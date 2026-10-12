@@ -3,6 +3,7 @@
  *
  *   pnpm db:seed                          # pools -> bracket (default)
  *   pnpm db:seed --format pool-swiss-bracket
+ *   pnpm db:seed --no-schedule            # teams and pools only
  *
  * Re-running replaces the demo tournament (matched by slug) and makes it the active one.
  * Later phases extend this script with schedules, scores, and brackets.
@@ -16,6 +17,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../src/db/schema";
 import { orderBySeed, poolName, poolSizes, snakeDistribute } from "../src/engine/pools";
+import { generatePoolSchedule } from "../src/db/schedule";
+import type { Tx } from "../src/db/client";
 import { DEFAULT_POOL_FORMAT, DEFAULT_SETTINGS, defaultTiebreakers, type TournamentFormat } from "../src/engine/types";
 
 const { courts, divisions, pools, poolTeams, stages, teams, tournaments } = schema;
@@ -24,6 +27,7 @@ const args = process.argv.slice(2);
 const fmtArg = args[args.indexOf("--format") + 1];
 const format: TournamentFormat = fmtArg === "pool-swiss-bracket" ? "pool_swiss_bracket" : "pool_bracket";
 
+const withSchedule = !args.includes("--no-schedule");
 const SLUG = "demo-classic";
 const POOLS = 6;
 const COURTS = 6;
@@ -116,8 +120,11 @@ await db.transaction(async (tx) => {
   );
   await tx.insert(poolTeams).values(links);
 
+  const matchCount = withSchedule ? await generatePoolSchedule(tx as unknown as Tx, t!.id) : 0;
+
   console.log(
-    `Seeded "${t!.name}" (${format}) on ${date}: ${teamRows.length} teams, pools of [${sizes.join(", ")}], ${COURTS} courts.`,
+    `Seeded "${t!.name}" (${format}) on ${date}: ${teamRows.length} teams, pools of [${sizes.join(", ")}], ${COURTS} courts` +
+      (withSchedule ? `, ${matchCount} pool matches starting 8:00 AM.` : "."),
   );
 });
 

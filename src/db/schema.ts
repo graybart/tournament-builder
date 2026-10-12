@@ -170,7 +170,10 @@ export const matches = pgTable(
     courtId: integer().references(() => courts.id, { onDelete: "set null" }),
     /** Order on its court's queue. */
     queueOrder: integer(),
+    /** Estimated start, recomputed from the court queue after every schedule change. */
     estStart: timestamp({ withTimezone: true }),
+    /** Organizer-pinned earliest start time. */
+    notBefore: timestamp({ withTimezone: true }),
     actualStart: timestamp({ withTimezone: true }),
     actualEnd: timestamp({ withTimezone: true }),
     sets: jsonb().$type<SetScore[]>().notNull().default([]),

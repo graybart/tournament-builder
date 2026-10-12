@@ -1,0 +1,116 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
+import { db } from "@/db/client";
+import { tournaments } from "@/db/schema";
+import { bump } from "@/db/mutate";
+import {
+  ScheduleError,
+  clearPoolSchedule,
+  generatePoolSchedule,
+  moveMatch,
+  renumberMatches,
+  setStageStart,
+  updateMatchDetails,
+} from "@/db/schedule";
+import { requireAdmin } from "@/lib/session";
+import { intOr, str, withFlash } from "@/lib/util";
+import { zonedToUtc } from "@/lib/time";
+
+export type ActionResult = { ok: true; message?: string } | { ok: false; message: string };
+
+async function tournamentOr404(tid: number) {
+  const [t] = await db.select().from(tournaments).where(eq(tournaments.id, tid));
+  if (!t) throw new ScheduleError("Tournament not found.");
+  return t;
+}
+
+/** Run a schedule mutation in a transaction, bump the revision, and turn ScheduleErrors into messages. */
+async function run(tid: number, fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<string | void>): Promise<ActionResult> {
+  await requireAdmin();
+  try {
+    await tournamentOr404(tid);
+    const message = await db.transaction(async (tx) => {
+      const msg = await fn(tx);
+      await bump(tx, tid);
+      return msg;
+    });
+    revalidatePath(`/admin/t/${tid}/schedule`);
+    return { ok: true, message: message ?? undefined };
+  } catch (e) {
+    if (e instanceof ScheduleError) return { ok: false, message: e.message };
+    throw e;
+  }
+}
+
+// ----- form actions (redirect with a flash message) -----
+
+async function formRun(formData: FormData, fn: Parameters<typeof run>[1]) {
+  const tid = intOr(formData.get("tid"), 0);
+  const res = await run(tid, fn);
+  redirect(withFlash(`/admin/t/${tid}/schedule`, res.message ?? "Done.", res.ok ? "ok" : "error"));
+}
+
+export async function generateScheduleForm(formData: FormData) {
+  await formRun(formData, async (tx) => {
+    const n = await generatePoolSchedule(tx, intOr(formData.get("tid"), 0));
+    return `Generated ${n} pool matches.`;
+  });
+}
+
+export async function clearScheduleForm(formData: FormData) {
+  await formRun(formData, async (tx) => {
+    const n = await clearPoolSchedule(tx, intOr(formData.get("tid"), 0));
+    return `Cleared ${n} pool matches.`;
+  });
+}
+
+export async function renumberForm(formData: FormData) {
+  await formRun(formData, async (tx) => {
+    await renumberMatches(tx, intOr(formData.get("tid"), 0));
+    return "Matches renumbered in time order.";
+  });
+}
+
+export async function setStageStartForm(formData: FormData) {
+  const tid = intOr(formData.get("tid"), 0);
+  await formRun(formData, async (tx) => {
+    const t = await tournamentOr404(tid);
+    const local = str(formData.get("startsAt"));
+    if (!local) throw new ScheduleError("Pick a start time.");
+    await setStageStart(tx, tid, intOr(formData.get("stageId"), 0), zonedToUtc(local, t.timezone));
+    return "Start time saved; estimated times updated.";
+  });
+}
+
+// ----- client actions (return a result; the page refreshes via revalidatePath) -----
+
+export async function moveMatchAction(
+  tid: number,
+  matchId: number,
+  courtId: number | null,
+  beforeMatchId: number | null,
+): Promise<ActionResult> {
+  return run(tid, async (tx) => {
+    await moveMatch(tx, tid, matchId, courtId, beforeMatchId);
+  });
+}
+
+export async function updateMatchAction(
+  tid: number,
+  matchId: number,
+  edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null },
+): Promise<ActionResult> {
+  return run(tid, async (tx) => {
+    const t = await tournamentOr404(tid);
+    await updateMatchDetails(tx, tid, matchId, {
+      teamAId: edit.teamAId,
+      teamBId: edit.teamBId,
+      workTeamId: edit.workTeamId,
+      notBefore: edit.notBefore ? zonedToUtc(edit.notBefore, t.timezone) : null,
+    });
+    return "Match updated.";
+  });
+}

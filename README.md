@@ -8,7 +8,7 @@ TypeScript, Tailwind, Drizzle ORM, and Postgres (Neon). Deploys to Vercel.
 | Phase | Scope | State |
 | --- | --- | --- |
 | a | Data model, admin auth, teams and pools | ✅ |
-| b | Pool schedule generation, court queues | ⏳ |
+| b | Pool schedule generation, court queues | ✅ |
 | c | Score entry, standings, tiebreakers | ⏳ |
 | d | Swiss rounds, bracket seeding and display | ⏳ |
 | e | Public team, pool, and court views | ⏳ |
@@ -50,7 +50,19 @@ pnpm lint         # TypeScript type check
 pnpm db:generate  # create a new migration after editing src/db/schema.ts
 pnpm db:studio    # browse the database
 pnpm db:seed --format pool-swiss-bracket   # demo with a Swiss stage
+pnpm db:seed --no-schedule                 # demo without the pool schedule
 ```
+
+## How scheduling works
+
+- **Order within a pool:** full 3- and 4-team pools use the standard USAV order (top two seeds play last).
+  Larger pools are ordered so teams rest as long as possible; 5- and 6-team pools have no back-to-backs.
+- **Work teams:** never a team in the match, spread evenly, preferring a team that just played on that court.
+- **Courts:** each pool gets its own court; extra pools follow on the least-busy courts.
+- **Times:** each court is a queue. A match is estimated to start when the one before it ends, never before the
+  stage start or a pinned "don't start before" time. Real start/end times take over once matches are played.
+- **Conflicts:** double-booking (playing or working in two places at once) is an error. Switching courts with no
+  break, or three matches in a row, is a warning. Back-to-back on the same court is listed separately as normal.
 
 ## Project layout
 

@@ -79,3 +79,29 @@ export async function teamPoolInStage(teamId: number, stageId: number) {
     .where(and(eq(poolTeams.teamId, teamId), eq(pools.stageId, stageId)));
   return row?.poolId ?? null;
 }
+
+/** Everything the schedule editor needs. */
+export async function getScheduleView(tournamentId: number) {
+  const tournament = await getTournament(tournamentId);
+  if (!tournament) return null;
+  const divisionIds = (await db.select({ id: divisions.id }).from(divisions).where(eq(divisions.tournamentId, tournamentId))).map(
+    (d) => d.id,
+  );
+  const [courtRows, teamRows, stageRows] = await Promise.all([
+    db.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id)),
+    db.select().from(teams).where(eq(teams.tournamentId, tournamentId)).orderBy(asc(teams.name)),
+    divisionIds.length
+      ? db.select().from(stages).where(inArray(stages.divisionId, divisionIds)).orderBy(asc(stages.sortOrder))
+      : Promise.resolve([] as (typeof stages.$inferSelect)[]),
+  ]);
+  const stageIds = stageRows.map((s) => s.id);
+  const [poolRows, matchRows] = stageIds.length
+    ? await Promise.all([
+        db.select().from(pools).where(inArray(pools.stageId, stageIds)).orderBy(asc(pools.sortOrder), asc(pools.id)),
+        db.select().from(matches).where(inArray(matches.stageId, stageIds)).orderBy(asc(matches.queueOrder), asc(matches.number)),
+      ])
+    : [[], []];
+  return { tournament, courts: courtRows, teams: teamRows, stages: stageRows, pools: poolRows, matches: matchRows };
+}
+
+export type ScheduleView = NonNullable<Awaited<ReturnType<typeof getScheduleView>>>;
