@@ -178,6 +178,11 @@ export const matches = pgTable(
     courtId: integer().references(() => courts.id, { onDelete: "set null" }),
     /** Order on its court's queue. */
     queueOrder: integer(),
+    /** Where the scheduler put this match (court + queue position), kept so hand moves can be reset. */
+    // No FK: a second ON DELETE path from courts conflicts with the tournament cascade in Postgres.
+    // Deleting a court clears this explicitly (see updateCourts).
+    plannedCourtId: integer(),
+    plannedQueueOrder: integer(),
     /** Estimated start, recomputed from the court queue after every schedule change. */
     estStart: timestamp({ withTimezone: true }),
     /** Organizer-pinned earliest start time. */
@@ -225,6 +230,36 @@ export const scoreAudit = pgTable(
     at: createdAt(),
   },
   (t) => [index().on(t.tournamentId), index().on(t.matchId)],
+);
+
+/** Schedule state before each hand edit, so the last edit can be undone. */
+export const scheduleSnapshots = pgTable(
+  "schedule_snapshots",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    actor: text().notNull(),
+    /** What the edit was, e.g. "Moved M31 to Court 2". */
+    label: text().notNull(),
+    data: jsonb()
+      .$type<
+        {
+          id: number;
+          courtId: number | null;
+          queueOrder: number | null;
+          teamAId: number | null;
+          teamBId: number | null;
+          workTeamId: number | null;
+          notBefore: string | null;
+          overrides: Record<string, boolean>;
+        }[]
+      >()
+      .notNull(),
+    at: createdAt(),
+  },
+  (t) => [index().on(t.tournamentId)],
 );
 
 export type Tournament = typeof tournaments.$inferSelect;

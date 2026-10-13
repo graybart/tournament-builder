@@ -169,3 +169,25 @@ describe("estimateSchedule", () => {
     expect(est.get(3)!.start).toEqual(at(100));
   });
 });
+
+import { findStageOrderIssues } from "../queue";
+
+describe("findStageOrderIssues", () => {
+  const it2 = (id: number, courtId: number, q: number, stageOrder: number) => ({
+    id,
+    number: id,
+    courtId,
+    queueOrder: q,
+    stageOrder,
+    stageName: stageOrder === 0 ? "Pool Play" : "Gold",
+  });
+  it("flags a bracket match queued ahead of pool matches", () => {
+    const issues = findStageOrderIssues([it2(1, 1, 0, 0), it2(9, 1, 1, 1), it2(2, 1, 2, 0), it2(3, 1, 3, 0)], () => "Court 1");
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.matchIds).toEqual([9]);
+    expect(issues[0]!.message).toBe("M9 (Gold) is queued before 2 Pool Play matches on Court 1.");
+  });
+  it("is quiet when stages are in order on every court", () => {
+    expect(findStageOrderIssues([it2(1, 1, 0, 0), it2(9, 1, 1, 1), it2(2, 2, 0, 0)], () => "")).toEqual([]);
+  });
+});

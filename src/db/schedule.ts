@@ -10,7 +10,7 @@ import { zonedToUtc } from "@/lib/time";
 
 export class ScheduleError extends Error {}
 
-async function stageIdsOf(tx: Tx, tournamentId: number) {
+export async function stageIdsOf(tx: Tx, tournamentId: number) {
   const rows = await tx
     .select({ id: stages.id })
     .from(stages)
@@ -131,6 +131,8 @@ export async function generatePoolSchedule(tx: Tx, tournamentId: number): Promis
       workTeamId: s.work,
       courtId: courtRows[s.courtIndex]!.id,
       queueOrder: s.queueOrder,
+      plannedCourtId: courtRows[s.courtIndex]!.id,
+      plannedQueueOrder: s.queueOrder,
     })),
   );
   // Shift anything already queued on these courts (e.g. later stages) behind the pool matches.
@@ -144,6 +146,10 @@ export async function generatePoolSchedule(tx: Tx, tournamentId: number): Promis
       .update(matches)
       .set({ queueOrder: sql`${matches.queueOrder} + ${n}` })
       .where(and(eq(matches.courtId, cid), sql`${matches.stageId} <> ${stage.id}`, isNotNull(matches.queueOrder)));
+    await tx
+      .update(matches)
+      .set({ plannedQueueOrder: sql`${matches.plannedQueueOrder} + ${n}` })
+      .where(and(eq(matches.plannedCourtId, cid), sql`${matches.stageId} <> ${stage.id}`, isNotNull(matches.plannedQueueOrder)));
   }
   await recomputeEstimates(tx, tournamentId);
   return plan.length;
@@ -166,8 +172,11 @@ export async function clearPoolSchedule(tx: Tx, tournamentId: number): Promise<n
   return deleted.length;
 }
 
-/** Renumber queue positions 0..n-1 on every court, preserving order. */
-async function compactQueues(tx: Tx, tournamentId: number, onlyCourts?: (number | null)[]) {
+/**
+ * Renumber queue positions 0..n-1 on every court, preserving order — for both the live queues and
+ * the computed ("planned") queues that Reset restores.
+ */
+export async function compactQueues(tx: Tx, tournamentId: number, onlyCourts?: (number | null)[]) {
   const courtIds = onlyCourts?.filter((c): c is number => c !== null) ??
     (await tx.select({ id: courts.id }).from(courts).where(eq(courts.tournamentId, tournamentId))).map((c) => c.id);
   for (const cid of courtIds) {
@@ -175,7 +184,66 @@ async function compactQueues(tx: Tx, tournamentId: number, onlyCourts?: (number 
     for (let i = 0; i < list.length; i++) {
       if (list[i]!.q !== i) await tx.update(matches).set({ queueOrder: i }).where(eq(matches.id, list[i]!.id));
     }
+    const planned = await tx
+      .select({ id: matches.id, q: matches.plannedQueueOrder })
+      .from(matches)
+      .where(eq(matches.plannedCourtId, cid))
+      .orderBy(asc(matches.plannedQueueOrder), asc(matches.id));
+    for (let i = 0; i < planned.length; i++) {
+      if (planned[i]!.q !== i) await tx.update(matches).set({ plannedQueueOrder: i }).where(eq(matches.id, planned[i]!.id));
+    }
   }
+}
+
+/**
+ * Keep the "moved by hand" flag honest: a court whose matches are back in exactly their computed
+ * order (and nothing from elsewhere) has its flags cleared; a match sitting on a different court
+ * than computed is always flagged.
+ */
+export async function refreshMovedFlags(tx: Tx, tournamentId: number) {
+  const stageIds = await stageIdsOf(tx, tournamentId);
+  if (!stageIds.length) return;
+  const rows = await tx.select().from(matches).where(inArray(matches.stageId, stageIds));
+  const byCourt = new Map<number, typeof rows>();
+  for (const r of rows) if (r.courtId !== null) byCourt.set(r.courtId, [...(byCourt.get(r.courtId) ?? []), r]);
+  const pristine = new Set<number>();
+  for (const [cid, list] of byCourt) {
+    const actual = list.slice().sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0)).map((m) => m.id);
+    const planned = rows
+      .filter((m) => m.plannedCourtId === cid)
+      .sort((a, b) => (a.plannedQueueOrder ?? 0) - (b.plannedQueueOrder ?? 0))
+      .map((m) => m.id);
+    if (actual.length === planned.length && actual.every((id, i) => id === planned[i])) pristine.add(cid);
+  }
+  for (const r of rows) {
+    const offCourt = r.plannedCourtId !== null && r.courtId !== r.plannedCourtId;
+    const want = offCourt ? true : r.courtId !== null && pristine.has(r.courtId) ? false : !!r.overrides.court;
+    if (want !== !!r.overrides.court) {
+      await tx.update(matches).set({ overrides: { ...r.overrides, court: want } }).where(eq(matches.id, r.id));
+    }
+  }
+}
+
+/** Put every match back where the scheduler computed it. Pinned times and team edits are kept. */
+export async function resetToComputed(tx: Tx, tournamentId: number): Promise<number> {
+  const stageIds = await stageIdsOf(tx, tournamentId);
+  if (!stageIds.length) return 0;
+  const rows = await tx.select().from(matches).where(inArray(matches.stageId, stageIds));
+  let moved = 0;
+  for (const r of rows) {
+    if (r.plannedCourtId === null) continue;
+    const changed = r.courtId !== r.plannedCourtId || r.queueOrder !== r.plannedQueueOrder || r.overrides.court;
+    if (!changed) continue;
+    if (r.overrides.court || r.courtId !== r.plannedCourtId) moved++;
+    await tx
+      .update(matches)
+      .set({ courtId: r.plannedCourtId, queueOrder: r.plannedQueueOrder, overrides: { ...r.overrides, court: false } })
+      .where(eq(matches.id, r.id));
+  }
+  await compactQueues(tx, tournamentId);
+  await refreshMovedFlags(tx, tournamentId);
+  await recomputeEstimates(tx, tournamentId);
+  return moved;
 }
 
 async function matchInTournament(tx: Tx, tournamentId: number, matchId: number) {
@@ -222,6 +290,7 @@ export async function moveMatch(
     if (target[i] !== matchId) await tx.update(matches).set({ queueOrder: i }).where(eq(matches.id, target[i]!));
   }
   if (m.courtId !== null && m.courtId !== courtId) await compactQueues(tx, tournamentId, [m.courtId]);
+  await refreshMovedFlags(tx, tournamentId);
   await recomputeEstimates(tx, tournamentId);
 }
 

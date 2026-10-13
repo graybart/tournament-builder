@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { moveMatchAction, updateMatchAction, type ActionResult } from "./actions";
+import { moveMatchAction, resetScheduleAction, undoAction, updateMatchAction, type ActionResult } from "./actions";
 
 export interface BoardMatch {
   id: number;
   number: number;
   courtId: number | null;
   label: string;
+  stageType: "pool" | "swiss" | "bracket";
   poolId: number | null;
   teamAId: number | null;
   teamBId: number | null;
@@ -19,6 +20,8 @@ export interface BoardMatch {
   notBeforeInput: string | null;
   status: "scheduled" | "live" | "final";
   pinned: boolean;
+  /** Moved off its computed court/position by hand. */
+  movedByHand: boolean;
   severity: "error" | "warning" | null;
   problems: string[];
 }
@@ -29,12 +32,15 @@ interface Props {
   matches: BoardMatch[];
   teams: { id: number; name: string }[];
   pools: { id: number; name: string }[];
+  /** Latest undoable hand edit, if any. */
+  undo: { label: string; actor: string; ago: string } | null;
 }
 
-export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
+export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
-  const [filter, setFilter] = useState<number | "all">("all");
+  const [filter, setFilter] = useState<number | "all" | "moved">("all");
+  const movedCount = matches.filter((m) => m.movedByHand).length;
   const [editing, setEditing] = useState<BoardMatch | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -78,7 +84,11 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
   return (
     <div className="flex flex-col gap-4">
       <div role="group" aria-label="Highlight pool" className="flex flex-wrap gap-2">
-        {[{ id: "all" as const, name: "All" }, ...pools].map((p) => (
+        {[
+          { id: "all" as const, name: "All" },
+          ...pools,
+          ...(movedCount ? [{ id: "moved" as const, name: `Moved by hand (${movedCount})` }] : []),
+        ].map((p) => (
           <button
             key={p.id}
             type="button"
@@ -96,6 +106,50 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
         court’s queue.
       </p>
 
+      {(undo || movedCount > 0) && (
+        <div className="flex flex-col gap-2 rounded-md border-2 border-bright-blue/40 bg-bright-blue/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm">
+            {movedCount > 0 ? (
+              <>
+                <strong>
+                  {movedCount} match{movedCount === 1 ? "" : "es"} moved by hand
+                </strong>{" "}
+                (marked ✋). Times and conflicts reflect your changes.
+              </>
+            ) : (
+              "Schedule matches the computed order."
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {undo && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={pending}
+                title={`${undo.actor}, ${undo.ago}`}
+                onClick={() => handle(undoAction(tid))}
+              >
+                ↶ Undo: {undo.label}
+              </button>
+            )}
+            {movedCount > 0 && (
+              <button
+                type="button"
+                className="btn-danger btn-sm"
+                disabled={pending}
+                onClick={() => {
+                  if (window.confirm(`Put all ${movedCount} hand-moved matches back where the scheduler placed them? (You can undo this.)`)) {
+                    handle(resetScheduleAction(tid));
+                  }
+                }}
+              >
+                Reset to computed schedule
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {message && (
         <p role={message.ok ? "status" : "alert"} className={"rounded-md border-2 px-3 py-2 font-medium " + (message.ok ? "border-lawn text-lawn" : "border-azalea text-azalea")}>
           {message.text}
@@ -112,7 +166,7 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
               {col.items.map((m, i) => {
                 const prevId = col.items[i - 1]?.id;
                 const isActive = m.id === active;
-                const dim = filter !== "all" && m.poolId !== filter;
+                const dim = filter === "moved" ? !m.movedByHand : filter !== "all" && m.poolId !== filter;
                 return (
                   <div key={m.id} className="flex flex-col gap-2">
                     {!isActive && prevId !== active && zone(col.id, m.id, "Place here")}
@@ -138,7 +192,9 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
                             ? "border-azalea"
                             : m.severity === "warning"
                               ? "border-buzz"
-                              : "border-navy/15") +
+                              : m.movedByHand
+                                ? "border-dashed border-bright-blue"
+                                : "border-navy/15") +
                         (dim ? " opacity-40" : "")
                       }
                     >
@@ -150,7 +206,18 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
                       >
                         <span className="flex w-full items-baseline justify-between gap-2 text-sm">
                           <span className="font-bold">M{m.number}</span>
-                          <span className="text-navy/70">{m.label}</span>
+                          <span
+                            className={
+                              "truncate rounded px-1.5 " +
+                              (m.stageType === "bracket"
+                                ? "bg-lightgold font-semibold text-navy"
+                                : m.stageType === "swiss"
+                                  ? "bg-campanile/15 font-semibold text-navy"
+                                  : "text-navy/70")
+                            }
+                          >
+                            {m.label}
+                          </span>
                           <span className="font-semibold">
                             {m.pinned ? "📌 " : ""}
                             {m.time}
@@ -160,6 +227,9 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
                           {m.teamA} <span className="font-normal text-navy/60">vs</span> {m.teamB}
                         </span>
                         <span className="text-sm text-navy/70">Work: {m.work ?? "—"}</span>
+                        {m.movedByHand && (
+                          <span className="rounded bg-bright-blue px-2 text-xs font-bold text-white">✋ Moved by hand</span>
+                        )}
                         {m.status !== "scheduled" && (
                           <span className={"rounded px-2 text-xs font-bold uppercase text-white " + (m.status === "live" ? "bg-azalea" : "bg-lawn")}>
                             {m.status}
@@ -214,15 +284,7 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools }: Props) {
             const m = editing;
             setEditing(null);
             setSelected(null);
-            startTransition(async () => {
-              const res = await updateMatchAction(tid, m.id, edit);
-              if (res.ok && courtId !== m.courtId) {
-                const moved = await moveMatchAction(tid, m.id, courtId, null);
-                setMessage(moved.ok ? { ok: true, text: "Match updated and moved." } : { ok: false, text: moved.message });
-                return;
-              }
-              setMessage(res.ok ? { ok: true, text: res.message ?? "Saved." } : { ok: false, text: res.message });
-            });
+            handle(updateMatchAction(tid, m.id, edit, courtId !== m.courtId ? courtId : undefined));
           }}
         />
       )}

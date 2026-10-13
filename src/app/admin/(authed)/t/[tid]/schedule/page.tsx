@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { getScheduleView } from "@/db/queries";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { findConflicts, type Conflict } from "@/engine/queue";
+import { findConflicts, findStageOrderIssues, type Conflict } from "@/engine/queue";
+import { db, type Tx } from "@/db/client";
+import { latestSnapshot } from "@/db/snapshots";
 import { defaultStageStart } from "@/db/schedule";
 import { formatTime, utcToZonedInput, zonedDate } from "@/lib/time";
 import { ScheduleBoard, type BoardMatch } from "./ScheduleBoard";
@@ -43,6 +45,27 @@ export default async function SchedulePage({
     })),
     (id) => teamName.get(id) ?? "Unknown team",
   );
+  const stageById = new Map(stages.map((s) => [s.id, s]));
+  conflicts.push(
+    ...findStageOrderIssues(
+      matches.map((m) => ({
+        id: m.id,
+        number: m.number,
+        courtId: m.courtId,
+        queueOrder: m.queueOrder,
+        stageOrder: stageById.get(m.stageId)?.sortOrder ?? 0,
+        stageName: stageById.get(m.stageId)?.name ?? "",
+      })),
+      (id) => courts.find((c) => c.id === id)?.name ?? "court",
+    ),
+  );
+  const severityRank = { error: 0, warning: 1, info: 2 } as const;
+  conflicts.sort((x, y) => severityRank[x.severity] - severityRank[y.severity]);
+  const snap = await latestSnapshot(db as unknown as Tx, t.id);
+  const ago = (d: Date) => {
+    const mins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60_000));
+    return mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+  };
   const byMatch = new Map<number, Conflict[]>();
   for (const c of conflicts) {
     if (c.severity === "info") continue;
@@ -63,6 +86,8 @@ export default async function SchedulePage({
         number: m.number,
         courtId: m.courtId,
         label: m.poolId ? (poolName.get(m.poolId) ?? "") : (stageName.get(m.stageId) ?? ""),
+        stageType: stageById.get(m.stageId)?.type ?? "pool",
+        movedByHand: !!m.overrides.court,
         poolId: m.poolId,
         teamAId: m.teamAId,
         teamBId: m.teamBId,
@@ -180,6 +205,7 @@ export default async function SchedulePage({
             matches={board}
             teams={teams.map((tm) => ({ id: tm.id, name: tm.name }))}
             pools={pools.filter((p) => p.stageId === poolStage?.id).map((p) => ({ id: p.id, name: p.name }))}
+            undo={snap ? { label: snap.label, actor: snap.actor, ago: ago(snap.at) } : null}
           />
         </>
       )}

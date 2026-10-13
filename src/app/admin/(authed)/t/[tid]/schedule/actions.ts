@@ -6,8 +6,11 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { tournaments } from "@/db/schema";
 import { bump } from "@/db/mutate";
+import { clearSnapshots, takeSnapshot, undoLast } from "@/db/snapshots";
+import { courts, matches } from "@/db/schema";
 import {
   ScheduleError,
+  resetToComputed,
   clearPoolSchedule,
   generatePoolSchedule,
   moveMatch,
@@ -55,6 +58,7 @@ async function formRun(formData: FormData, fn: Parameters<typeof run>[1]) {
 
 export async function generateScheduleForm(formData: FormData) {
   await formRun(formData, async (tx) => {
+    await clearSnapshots(tx, intOr(formData.get("tid"), 0));
     const n = await generatePoolSchedule(tx, intOr(formData.get("tid"), 0));
     return `Generated ${n} pool matches.`;
   });
@@ -62,6 +66,7 @@ export async function generateScheduleForm(formData: FormData) {
 
 export async function clearScheduleForm(formData: FormData) {
   await formRun(formData, async (tx) => {
+    await clearSnapshots(tx, intOr(formData.get("tid"), 0));
     const n = await clearPoolSchedule(tx, intOr(formData.get("tid"), 0));
     return `Cleared ${n} pool matches.`;
   });
@@ -87,13 +92,21 @@ export async function setStageStartForm(formData: FormData) {
 
 // ----- client actions (return a result; the page refreshes via revalidatePath) -----
 
+async function describeMove(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], matchId: number, courtId: number | null) {
+  const [m] = await tx.select({ number: matches.number }).from(matches).where(eq(matches.id, matchId));
+  const [c] = courtId ? await tx.select({ name: courts.name }).from(courts).where(eq(courts.id, courtId)) : [];
+  return `Moved M${m?.number ?? "?"} ${c ? `on ${c.name}` : "off the courts"}`;
+}
+
 export async function moveMatchAction(
   tid: number,
   matchId: number,
   courtId: number | null,
   beforeMatchId: number | null,
 ): Promise<ActionResult> {
+  const session = await requireAdmin();
   return run(tid, async (tx) => {
+    await takeSnapshot(tx, tid, session.name, await describeMove(tx, matchId, courtId));
     await moveMatch(tx, tid, matchId, courtId, beforeMatchId);
   });
 }
@@ -102,15 +115,38 @@ export async function updateMatchAction(
   tid: number,
   matchId: number,
   edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null },
+  /** When the edit dialog also changes the court, do both as one undoable step. */
+  moveToCourt?: number | null,
 ): Promise<ActionResult> {
+  const session = await requireAdmin();
   return run(tid, async (tx) => {
     const t = await tournamentOr404(tid);
+    const [m] = await tx.select({ number: matches.number, courtId: matches.courtId }).from(matches).where(eq(matches.id, matchId));
+    await takeSnapshot(tx, tid, session.name, `Edited M${m?.number ?? "?"}`);
     await updateMatchDetails(tx, tid, matchId, {
       teamAId: edit.teamAId,
       teamBId: edit.teamBId,
       workTeamId: edit.workTeamId,
       notBefore: edit.notBefore ? zonedToUtc(edit.notBefore, t.timezone) : null,
     });
+    if (moveToCourt !== undefined && moveToCourt !== m?.courtId) {
+      await moveMatch(tx, tid, matchId, moveToCourt, null);
+      return "Match updated and moved.";
+    }
     return "Match updated.";
+  });
+}
+
+export async function undoAction(tid: number): Promise<ActionResult> {
+  await requireAdmin();
+  return run(tid, async (tx) => `Undone: ${await undoLast(tx, tid)}.`);
+}
+
+export async function resetScheduleAction(tid: number): Promise<ActionResult> {
+  const session = await requireAdmin();
+  return run(tid, async (tx) => {
+    await takeSnapshot(tx, tid, session.name, "Reset to computed schedule");
+    const n = await resetToComputed(tx, tid);
+    return n ? `Reset ${n} hand-moved match${n === 1 ? "" : "es"} to the computed schedule. Undo is available.` : "Already matches the computed schedule.";
   });
 }

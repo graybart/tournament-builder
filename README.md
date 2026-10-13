@@ -65,6 +65,12 @@ pnpm db:seed --played all                  # pool play done, first Gold (or Swis
   stage start or a pinned "don't start before" time. Real start/end times take over once matches are played.
 - **Conflicts:** double-booking (playing or working in two places at once) is an error. Switching courts with no
   break, or three matches in a row, is a warning. Back-to-back on the same court is listed separately as normal.
+- **Hand edits:** the scheduler remembers where it put every match. Anything you move is marked "✋ Moved by
+  hand" (and the badge clears if you put it back exactly). Bracket and Swiss matches carry a colored stage label,
+  and a later-stage match queued ahead of earlier-stage matches on a court is a warning. "Undo" reverses the last
+  hand edit (moves and Edit-dialog changes, up to 30 steps); "Reset to computed schedule" puts every moved match
+  back and can itself be undone. Undo history is cleared when matches are added or removed (generating/clearing
+  the schedule, creating/deleting a bracket, adding a Swiss round).
 
 ## How scoring and standings work
 

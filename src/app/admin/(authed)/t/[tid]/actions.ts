@@ -147,7 +147,10 @@ export async function updateCourts(formData: FormData) {
       else await tx.insert(courts).values({ tournamentId: t.id, name: names[i]!, sortOrder: i });
     }
     const extra = existing.slice(names.length).map((c) => c.id);
-    if (extra.length) await tx.delete(courts).where(inArray(courts.id, extra)); // matches on them become unassigned
+    if (extra.length) {
+      await tx.update(matches).set({ plannedCourtId: null, plannedQueueOrder: null }).where(inArray(matches.plannedCourtId, extra));
+      await tx.delete(courts).where(inArray(courts.id, extra)); // matches on them become unassigned
+    }
     await bump(tx, t.id);
   });
   done(path, `Saved ${names.length} court${names.length === 1 ? "" : "s"}.`);

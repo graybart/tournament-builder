@@ -66,7 +66,13 @@ export interface ScheduledMatch {
   end: Date | null;
 }
 
-export type ConflictKind = "double_booked" | "back_to_back_courts" | "three_in_a_row" | "back_to_back" | "unassigned";
+export type ConflictKind =
+  | "double_booked"
+  | "back_to_back_courts"
+  | "three_in_a_row"
+  | "back_to_back"
+  | "unassigned"
+  | "stage_order";
 
 export interface Conflict {
   kind: ConflictKind;
@@ -268,4 +274,44 @@ export function estimateSchedule(items: PlanItem[], minutesPerMatch: number, now
     if (stable) break;
   }
   return est;
+}
+
+// ---------- stage order on a court ----------
+
+export interface StageOrderItem {
+  id: number;
+  number: number;
+  courtId: number | null;
+  queueOrder: number | null;
+  stageOrder: number;
+  stageName: string;
+}
+
+/**
+ * Matches queued ahead of matches from an *earlier* stage on the same court — e.g. a Gold bracket
+ * match dragged into the middle of pool play. Allowed, but easy to do by accident, so it's a warning.
+ * Returns one issue per out-of-place match (the later-stage one), naming the court.
+ */
+export function findStageOrderIssues(items: StageOrderItem[], courtName: (id: number) => string): Conflict[] {
+  const byCourt = new Map<number, StageOrderItem[]>();
+  for (const it of items) if (it.courtId !== null) byCourt.set(it.courtId, [...(byCourt.get(it.courtId) ?? []), it]);
+  const out: Conflict[] = [];
+  for (const [cid, list] of byCourt) {
+    list.sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0));
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i]!;
+      const laterEarlier = list.slice(i + 1).filter((x) => x.stageOrder < m.stageOrder);
+      if (!laterEarlier.length) continue;
+      out.push({
+        kind: "stage_order",
+        severity: "warning",
+        teamId: null,
+        matchIds: [m.id],
+        message: `M${m.number} (${m.stageName}) is queued before ${laterEarlier.length} ${laterEarlier[0]!.stageName} match${
+          laterEarlier.length === 1 ? "" : "es"
+        } on ${courtName(cid)}.`,
+      });
+    }
+  }
+  return out;
 }

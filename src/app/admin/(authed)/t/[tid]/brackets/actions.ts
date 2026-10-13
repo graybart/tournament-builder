@@ -18,6 +18,7 @@ import {
   unpinTeams,
 } from "@/db/brackets";
 import { requireAdmin } from "@/lib/session";
+import { clearSnapshots } from "@/db/snapshots";
 import { clamp, intOr, str, withFlash } from "@/lib/util";
 import { DEFAULT_BEST_OF_3, type MatchFormat } from "@/engine/types";
 
@@ -53,6 +54,7 @@ export async function createBracketForm(formData: FormData) {
   await run(formData, async (tx, tid) => {
     const from = clamp(intOr(formData.get("from"), 1), 1, 64);
     const to = clamp(intOr(formData.get("to"), from), from, 64);
+    await clearSnapshots(tx, tid);
     const res = await createBracketStage(tx, tid, {
       name: str(formData.get("name")),
       sourceStageId: intOr(formData.get("sourceStageId"), 0),
@@ -82,6 +84,7 @@ export async function setSeedForm(formData: FormData) {
 
 export async function deleteStageForm(formData: FormData) {
   await run(formData, async (tx, tid) => {
+    await clearSnapshots(tx, tid);
     await deleteStage(tx, tid, intOr(formData.get("stageId"), 0));
     return "Deleted.";
   });
@@ -114,6 +117,7 @@ export async function createSwissForm(formData: FormData) {
 
 export async function swissRoundForm(formData: FormData) {
   await run(formData, async (tx, tid) => {
+    await clearSnapshots(tx, tid);
     const r = await generateSwissRound(tx, tid, intOr(formData.get("stageId"), 0), formData.get("force") === "on");
     return (
       `Round ${r.round}: ${r.matches} matches placed on courts.` +
@@ -125,6 +129,7 @@ export async function swissRoundForm(formData: FormData) {
 
 export async function deleteSwissRoundForm(formData: FormData) {
   await run(formData, async (tx, tid) => {
+    await clearSnapshots(tx, tid);
     const r = await deleteLastSwissRound(tx, tid, intOr(formData.get("stageId"), 0));
     return `Deleted Swiss round ${r}.`;
   });

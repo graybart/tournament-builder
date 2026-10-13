@@ -3,7 +3,7 @@
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import type { Tx } from "./client";
 import { bracketSeeds, courts, divisions, matches, pools, poolTeams, scoreAudit, stages, teams, tournaments } from "./schema";
-import { recomputeEstimates, ScheduleError } from "./schedule";
+import { compactQueues, recomputeEstimates, ScheduleError } from "./schedule";
 import { buildBracket, resolveBracket } from "@/engine/bracket";
 import { bracketEntrantCount, seedFromPools, seedFromRanking, type SeedEntry } from "@/engine/seeding";
 import { computeStandings, type StandingRow } from "@/engine/standings";
@@ -108,6 +108,9 @@ export async function computedSeeds(tx: Tx, tournamentId: number, bracket: Stage
  * Put new matches (given in play order) on whichever court frees up first. Each goes after the
  * last match of its own or an earlier stage on that court, so e.g. Swiss rounds created after a
  * bracket still play before it.
+ *
+ * The choice is made on the *computed* queues (ignoring hand moves) and recorded as the planned
+ * placement; the live queues get the same court, inserted at the matching stage position.
  */
 async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: number[]) {
   if (!matchIds.length) return;
@@ -118,27 +121,42 @@ async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: number[]) {
   if (!courtRows.length) return;
   const stageIds = (await stagesOf(tx, tournamentId)).map((x) => x.id);
   const rows = await tx
-    .select({ id: matches.id, courtId: matches.courtId, q: matches.queueOrder, est: matches.estStart, stageOrder: stages.sortOrder })
+    .select({
+      id: matches.id,
+      courtId: matches.courtId,
+      q: matches.queueOrder,
+      pCourt: matches.plannedCourtId,
+      pq: matches.plannedQueueOrder,
+      est: matches.estStart,
+      stageOrder: stages.sortOrder,
+    })
     .from(matches)
     .innerJoin(stages, eq(stages.id, matches.stageId))
     .where(inArray(matches.stageId, stageIds));
   const fresh = new Set(matchIds);
   const stageOrderOf = new Map(rows.map((r) => [r.id, r.stageOrder]));
-  const queues = new Map<number, { id: number; stageOrder: number; end: number }[]>(courtRows.map((c) => [c.id, []]));
-  for (const r of rows
-    .filter((r) => r.courtId !== null && !fresh.has(r.id) && queues.has(r.courtId))
-    .sort((a, b) => (a.q ?? 0) - (b.q ?? 0))) {
-    queues.get(r.courtId!)!.push({ id: r.id, stageOrder: r.stageOrder, end: (r.est?.getTime() ?? 0) + dur });
+  type Slot = { id: number; stageOrder: number; end: number };
+  const planned = new Map<number, Slot[]>(courtRows.map((c) => [c.id, []]));
+  const live = new Map<number, Slot[]>(courtRows.map((c) => [c.id, []]));
+  for (const r of rows.filter((r) => !fresh.has(r.id)).sort((a, b) => (a.pq ?? 0) - (b.pq ?? 0))) {
+    if (r.pCourt !== null && planned.has(r.pCourt)) planned.get(r.pCourt)!.push({ id: r.id, stageOrder: r.stageOrder, end: (r.est?.getTime() ?? 0) + dur });
   }
+  for (const r of rows.filter((r) => !fresh.has(r.id)).sort((a, b) => (a.q ?? 0) - (b.q ?? 0))) {
+    if (r.courtId !== null && live.has(r.courtId)) live.get(r.courtId)!.push({ id: r.id, stageOrder: r.stageOrder, end: 0 });
+  }
+  const insertAt = (q: Slot[], so: number) => {
+    let idx = 0;
+    for (let i = 0; i < q.length; i++) if (q[i]!.stageOrder <= so) idx = i + 1;
+    return idx;
+  };
   for (const id of matchIds) {
     const so = stageOrderOf.get(id) ?? 0;
     let bestCourt = courtRows[0]!.id;
     let bestIdx = 0;
     let bestEnd = Infinity;
     for (const c of courtRows) {
-      const q = queues.get(c.id)!;
-      let idx = 0;
-      for (let i = 0; i < q.length; i++) if (q[i]!.stageOrder <= so) idx = i + 1;
+      const q = planned.get(c.id)!;
+      const idx = insertAt(q, so);
       const end = idx > 0 ? q[idx - 1]!.end : 0;
       if (end < bestEnd) {
         bestEnd = end;
@@ -146,12 +164,23 @@ async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: number[]) {
         bestIdx = idx;
       }
     }
-    queues.get(bestCourt)!.splice(bestIdx, 0, { id, stageOrder: so, end: bestEnd + dur });
+    planned.get(bestCourt)!.splice(bestIdx, 0, { id, stageOrder: so, end: bestEnd + dur });
+    const lq = live.get(bestCourt)!;
+    lq.splice(insertAt(lq, so), 0, { id, stageOrder: so, end: 0 });
   }
-  for (const [courtId, q] of queues) {
+  const before = new Map(rows.map((r) => [r.id, r]));
+  for (const [courtId, q] of planned) {
     for (let i = 0; i < q.length; i++) {
-      const before = rows.find((r) => r.id === q[i]!.id);
-      if (fresh.has(q[i]!.id) || before?.q !== i || before?.courtId !== courtId) {
+      const b = before.get(q[i]!.id);
+      if (fresh.has(q[i]!.id) || b?.pq !== i || b?.pCourt !== courtId) {
+        await tx.update(matches).set({ plannedCourtId: courtId, plannedQueueOrder: i }).where(eq(matches.id, q[i]!.id));
+      }
+    }
+  }
+  for (const [courtId, q] of live) {
+    for (let i = 0; i < q.length; i++) {
+      const b = before.get(q[i]!.id);
+      if (fresh.has(q[i]!.id) || b?.q !== i || b?.courtId !== courtId) {
         await tx.update(matches).set({ courtId, queueOrder: i }).where(eq(matches.id, q[i]!.id));
       }
     }
@@ -345,13 +374,8 @@ export async function deleteStage(tx: Tx, tournamentId: number, stageId: number)
     (x) => x.type === "bracket" && (x.config as BracketStageConfig).sourceStageId === stageId,
   );
   if (dependents.length) throw new ScheduleError(`Delete ${dependents.map((d) => d.name).join(", ")} first; it is seeded from this stage.`);
-  const affectedCourts = (await tx.selectDistinct({ c: matches.courtId }).from(matches).where(eq(matches.stageId, stageId))).map((r) => r.c);
   await tx.delete(stages).where(eq(stages.id, stageId));
-  for (const cid of affectedCourts) {
-    if (cid === null) continue;
-    const list = await tx.select({ id: matches.id }).from(matches).where(eq(matches.courtId, cid)).orderBy(asc(matches.queueOrder), asc(matches.id));
-    for (let i = 0; i < list.length; i++) await tx.update(matches).set({ queueOrder: i }).where(eq(matches.id, list[i]!.id));
-  }
+  await compactQueues(tx, tournamentId);
   await recomputeEstimates(tx, tournamentId);
 }
 
