@@ -4,6 +4,7 @@ import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Tx } from "./client";
 import { divisions, matches, pools, scoreAudit, stages } from "./schema";
 import { recomputeEstimates, ScheduleError } from "./schedule";
+import { propagateBrackets } from "./brackets";
 import type { SetScore } from "@/engine/types";
 import { validateSets } from "@/engine/score";
 
@@ -101,6 +102,8 @@ export async function saveScore(tx: Tx, tournamentId: number, input: SaveScoreIn
     reason: input.reason?.trim() || null,
     at: now,
   });
+  // Results flow into brackets (and may flag already-played later matches), then times shift.
+  await propagateBrackets(tx, tournamentId);
   await recomputeEstimates(tx, tournamentId);
   return { match: updated!, changed: true };
 }
@@ -127,4 +130,5 @@ export async function setPoolOverride(tx: Tx, tournamentId: number, poolId: numb
     .where(and(eq(pools.id, poolId), eq(divisions.tournamentId, tournamentId)));
   if (!row) throw new ScheduleError("Pool not found.");
   await tx.update(pools).set({ rankOverride: order }).where(eq(pools.id, poolId));
+  await propagateBrackets(tx, tournamentId);
 }

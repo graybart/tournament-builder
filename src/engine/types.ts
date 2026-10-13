@@ -89,12 +89,23 @@ export interface PoolStageConfig {
 export interface SwissStageConfig {
   rounds: number;
   tiebreakers: TiebreakerKey[];
+  /** Stage whose results set the initial Swiss order (the pool stage). */
+  sourceStageId: number;
+  /** Team that sat out each round (index = round - 1), for odd team counts. */
+  byes?: (number | null)[];
 }
 
 export interface BracketStageConfig {
   thirdPlace: boolean;
-  /** Which finishing places feed this bracket, e.g. { from: 1, to: 2 } = 1st and 2nd from every pool. */
+  /**
+   * Which finishing places feed this bracket.
+   * From pools: { from: 1, to: 2 } = 1st and 2nd from every pool, plus the best `bestOfNext`
+   * teams from the next place (when "advance best next-place teams" is on).
+   * From Swiss: places in the overall Swiss standings.
+   */
   entry: { from: number; to: number; bestOfNext?: number };
+  /** Stage whose standings seed this bracket (pool or Swiss). */
+  sourceStageId: number;
 }
 
 export type StageConfig = PoolStageConfig | SwissStageConfig | BracketStageConfig;

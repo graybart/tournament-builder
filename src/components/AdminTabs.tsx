@@ -12,8 +12,8 @@ export function AdminTabs({ tid }: { tid: number }) {
     { href: `${base}/schedule`, label: "Schedule" },
     { href: `${base}/scores`, label: "Scores" },
     { href: `${base}/standings`, label: "Standings" },
+    { href: `${base}/brackets`, label: "Brackets" },
     { href: `${base}/audit`, label: "Log" },
-    // Brackets arrive in phase (d).
   ];
   return (
     <nav aria-label="Tournament sections" className="-mx-4 mb-6 overflow-x-auto border-b-2 border-navy/10 px-4">

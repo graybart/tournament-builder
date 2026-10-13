@@ -10,7 +10,7 @@ TypeScript, Tailwind, Drizzle ORM, and Postgres (Neon). Deploys to Vercel.
 | a | Data model, admin auth, teams and pools | ✅ |
 | b | Pool schedule generation, court queues | ✅ |
 | c | Score entry, standings, tiebreakers | ✅ |
-| d | Swiss rounds, bracket seeding and display | ⏳ |
+| d | Swiss rounds, bracket seeding and display | ✅ |
 | e | Public team, pool, and court views | ⏳ |
 | f | Full tests and deploy guide | ⏳ |
 
@@ -52,6 +52,7 @@ pnpm db:studio    # browse the database
 pnpm db:seed --format pool-swiss-bracket   # demo with a Swiss stage
 pnpm db:seed --no-schedule                 # demo without the pool schedule
 pnpm db:seed --played 0                    # schedule only, no results (default: 3 rounds final, 4th live)
+pnpm db:seed --played all                  # pool play done, first Gold (or Swiss) round played
 ```
 
 ## How scheduling works
@@ -78,6 +79,27 @@ pnpm db:seed --played 0                    # schedule only, no results (default:
   tiebreaker splits a tied group, any smaller group that's still tied starts over at the first tiebreaker, so
   head-to-head applies as soon as a tie is down to two teams. Every broken tie gets a plain-English note. A tie
   nothing can break is marked with * and the pool asks for a manual order.
+
+## How brackets and Swiss work
+
+- **Brackets** (Brackets tab): pick the source (pool play or Swiss) and which places qualify, e.g. 1st–2nd from
+  every pool for Gold, 3rd–4th for Silver. With "advance best next-place teams" on (Settings), add the best N
+  teams from the next place.
+- **Seeding:** all 1st-place teams first, then 2nds, and so on. Within a place, teams from different pools are
+  compared by match win %, then set %, then point ratio, so a team from a 3-team pool isn't penalized against
+  one from a 4-team pool. Byes go to the top seeds. Every seed can be set by hand (picking a team that already
+  holds a seed swaps the two).
+- **Projected vs locked:** until a bracket's first match starts, its seeds follow live standings, so the
+  bracket always shows the projected path. After that, seeds freeze; if standings change later (a pool
+  correction), the tab lists the new seeds with an "Apply" button.
+- **Corrections:** when a result changes, unplayed later matches update automatically. Matches already played
+  with the old teams are flagged "Needs review" with two choices: clear scores and use the correct teams, or
+  keep as played. Undoing the correction clears the flag on its own.
+- **Times:** bracket matches go on whichever court frees up first; a match can't be estimated to start before
+  its feeder matches end, and a later stage waits for the previous stage to finish.
+- **Swiss:** after pools, every team plays N rounds against teams on the same record, avoiding rematches. One
+  round is generated at a time once the previous round is final; odd counts get a bye (never twice for the
+  same team). Brackets can be seeded from the Swiss standings.
 
 ## Project layout
 

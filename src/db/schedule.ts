@@ -4,8 +4,8 @@ import { and, asc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
 import type { Tx } from "./client";
 import { courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
 import { planPoolStage } from "@/engine/schedule";
-import { estimateQueue } from "@/engine/queue";
-import type { PoolStageConfig } from "@/engine/types";
+import { estimateSchedule } from "@/engine/queue";
+import type { PoolStageConfig, SlotSource } from "@/engine/types";
 import { zonedToUtc } from "@/lib/time";
 
 export class ScheduleError extends Error {}
@@ -30,49 +30,47 @@ export async function poolStageFor(tx: Tx, tournamentId: number) {
   return row?.stage ?? null;
 }
 
-/** Recompute every match's estimated start from its court queue. Call after any schedule change. */
+/** Feeder match ids for a match (bracket winner/loser sources). */
+export function feedersOf(m: { teamASource: SlotSource | null; teamBSource: SlotSource | null }): number[] {
+  return [m.teamASource, m.teamBSource]
+    .filter((x): x is Extract<SlotSource, { kind: "winner" | "loser" }> => !!x && (x.kind === "winner" || x.kind === "loser"))
+    .map((x) => x.matchId);
+}
+
+/**
+ * Recompute every match's estimated start from court queues, bracket feeders and stage order.
+ * Call after any schedule or score change.
+ */
 export async function recomputeEstimates(tx: Tx, tournamentId: number) {
   const [t] = await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId));
   if (!t) return;
   const stageIds = await stageIdsOf(tx, tournamentId);
   if (stageIds.length === 0) return;
   const rows = await tx
-    .select({ m: matches, stageStart: stages.startsAt })
+    .select({ m: matches, stageStart: stages.startsAt, stageOrder: stages.sortOrder })
     .from(matches)
     .innerJoin(stages, eq(stages.id, matches.stageId))
-    .where(inArray(matches.stageId, stageIds))
-    .orderBy(asc(matches.courtId), asc(matches.queueOrder), asc(matches.id));
+    .where(inArray(matches.stageId, stageIds));
 
-  const byCourt = new Map<number, typeof rows>();
-  const updates: { id: number; estStart: Date | null }[] = [];
+  const est = estimateSchedule(
+    rows.map((r) => ({
+      id: r.m.id,
+      status: r.m.status,
+      actualStart: r.m.actualStart,
+      actualEnd: r.m.actualEnd,
+      notBefore: r.m.notBefore,
+      stageStart: r.stageStart,
+      courtId: r.m.courtId,
+      queueOrder: r.m.queueOrder,
+      stageOrder: r.stageOrder,
+      feeders: feedersOf(r.m),
+    })),
+    t.settings.defaultMatchMinutes,
+  );
   for (const r of rows) {
-    if (r.m.courtId === null) {
-      updates.push({ id: r.m.id, estStart: r.m.notBefore ?? null });
-      continue;
-    }
-    const list = byCourt.get(r.m.courtId) ?? [];
-    list.push(r);
-    byCourt.set(r.m.courtId, list);
-  }
-  for (const list of byCourt.values()) {
-    const est = estimateQueue(
-      list.map((r) => ({
-        id: r.m.id,
-        status: r.m.status,
-        actualStart: r.m.actualStart,
-        actualEnd: r.m.actualEnd,
-        notBefore: r.m.notBefore,
-        stageStart: r.stageStart,
-      })),
-      t.settings.defaultMatchMinutes,
-    );
-    for (const r of list) updates.push({ id: r.m.id, estStart: est.get(r.m.id)?.start ?? null });
-  }
-
-  const current = new Map(rows.map((r) => [r.m.id, r.m.estStart?.getTime() ?? null]));
-  for (const u of updates) {
-    if ((u.estStart?.getTime() ?? null) !== current.get(u.id)) {
-      await tx.update(matches).set({ estStart: u.estStart }).where(eq(matches.id, u.id));
+    const next = est.get(r.m.id)?.start ?? null;
+    if ((next?.getTime() ?? null) !== (r.m.estStart?.getTime() ?? null)) {
+      await tx.update(matches).set({ estStart: next }).where(eq(matches.id, r.m.id));
     }
   }
 }

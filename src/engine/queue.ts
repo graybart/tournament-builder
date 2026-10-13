@@ -189,3 +189,83 @@ export function findConflicts(
   const rank = { error: 0, warning: 1, info: 2 } as const;
   return out.sort((x, y) => rank[x.severity] - rank[y.severity]);
 }
+
+// ---------- whole-tournament estimates with dependencies ----------
+
+export interface PlanItem extends QueueItem {
+  courtId: number | null;
+  queueOrder: number | null;
+  /** Stage order within its division; later stages wait for earlier ones to finish. */
+  stageOrder: number;
+  /** Matches whose result this match needs (bracket feeders). */
+  feeders: number[];
+}
+
+/**
+ * Estimate every match's start/end across all courts, honoring:
+ * - each court's queue order,
+ * - bracket feeders (a semifinal can't start before both quarterfinals end),
+ * - stage order (bracket/Swiss matches wait for the previous stage's last match).
+ * Iterates until stable (dependencies cross courts). Matches without a court get an estimate
+ * only from their constraints.
+ */
+export function estimateSchedule(items: PlanItem[], minutesPerMatch: number, now?: Date): Map<number, Estimate> {
+  const byCourt = new Map<number, PlanItem[]>();
+  for (const it of items) {
+    if (it.courtId === null) continue;
+    const list = byCourt.get(it.courtId) ?? [];
+    list.push(it);
+    byCourt.set(it.courtId, list);
+  }
+  for (const list of byCourt.values()) list.sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0) || a.id - b.id);
+
+  let est = new Map<number, Estimate>();
+  const stageOrders = [...new Set(items.map((i) => i.stageOrder))].sort((a, b) => a - b);
+
+  for (let iter = 0; iter < 12; iter++) {
+    // Constraints from the previous pass.
+    const stageEnd = new Map<number, number>();
+    for (const it of items) {
+      const e = est.get(it.id);
+      if (e) stageEnd.set(it.stageOrder, Math.max(stageEnd.get(it.stageOrder) ?? 0, e.end.getTime()));
+    }
+    const derived = (it: PlanItem): Date | null => {
+      let t = 0;
+      for (const f of it.feeders) {
+        const e = est.get(f);
+        if (e) t = Math.max(t, e.end.getTime());
+      }
+      for (const so of stageOrders) {
+        if (so >= it.stageOrder) break;
+        t = Math.max(t, stageEnd.get(so) ?? 0);
+      }
+      return t ? new Date(t) : null;
+    };
+
+    const next = new Map<number, Estimate>();
+    for (const list of byCourt.values()) {
+      const q = estimateQueue(
+        list.map((it) => {
+          const d = derived(it);
+          const nb = [it.notBefore, d].filter((x): x is Date => !!x);
+          return { ...it, notBefore: nb.length ? new Date(Math.max(...nb.map((x) => x.getTime()))) : null };
+        }),
+        minutesPerMatch,
+        now,
+      );
+      for (const [id, e] of q) next.set(id, e);
+    }
+    for (const it of items) {
+      if (it.courtId !== null) continue;
+      const d = derived(it);
+      const startMs = Math.max(it.notBefore?.getTime() ?? 0, d?.getTime() ?? 0, it.stageStart?.getTime() ?? 0);
+      if (startMs) next.set(it.id, { start: new Date(startMs), end: new Date(startMs + minutesPerMatch * MIN) });
+    }
+
+    const stable =
+      next.size === est.size && [...next].every(([id, e]) => est.get(id)?.start.getTime() === e.start.getTime());
+    est = next;
+    if (stable) break;
+  }
+  return est;
+}

@@ -131,3 +131,41 @@ describe("findConflicts", () => {
     expect(run([m({ id: 1, start: 0, courtId: null })]).map((x) => x.kind)).toEqual(["unassigned"]);
   });
 });
+
+import { estimateSchedule, type PlanItem } from "../queue";
+
+describe("estimateSchedule", () => {
+  const item = (o: Partial<PlanItem> & { id: number }): PlanItem => ({
+    status: "scheduled",
+    courtId: 1,
+    queueOrder: 0,
+    stageOrder: 0,
+    feeders: [],
+    stageStart: T0,
+    ...o,
+  });
+
+  it("a final waits for both semis, even on other courts", () => {
+    const est = estimateSchedule(
+      [
+        item({ id: 1, courtId: 1, queueOrder: 0 }), // semi 1, court 1, 0-50
+        item({ id: 2, courtId: 2, queueOrder: 0, notBefore: at(30) }), // semi 2, court 2, 30-80
+        item({ id: 3, courtId: 1, queueOrder: 1, feeders: [1, 2] }), // final on court 1
+      ],
+      50,
+    );
+    expect(est.get(3)!.start).toEqual(at(80));
+  });
+
+  it("a later stage waits for the earlier stage's last match", () => {
+    const est = estimateSchedule(
+      [
+        item({ id: 1, courtId: 1, queueOrder: 0, stageOrder: 0 }),
+        item({ id: 2, courtId: 1, queueOrder: 1, stageOrder: 0 }), // pool play ends at 100 on court 1
+        item({ id: 3, courtId: 2, queueOrder: 0, stageOrder: 1 }), // bracket on idle court 2
+      ],
+      50,
+    );
+    expect(est.get(3)!.start).toEqual(at(100));
+  });
+});

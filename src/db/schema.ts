@@ -147,6 +147,10 @@ export const bracketSeeds = pgTable(
     seed: integer().notNull(),
     teamId: integer().references(() => teams.id, { onDelete: "set null" }),
     source: seedSource().notNull().default("auto"),
+    /** Where the seed came from, e.g. "1st Pool A". */
+    label: text().notNull().default(""),
+    /** Why this team got this seed (shown to organizers). */
+    note: text().notNull().default(""),
   },
   (t) => [primaryKey({ columns: [t.stageId, t.seed] })],
 );
@@ -169,6 +173,8 @@ export const matches = pgTable(
     teamASource: jsonb().$type<SlotSource>(),
     teamBSource: jsonb().$type<SlotSource>(),
     workTeamId: integer().references(() => teams.id, { onDelete: "set null" }),
+    /** Where the work team comes from (e.g. loser of a feeder match). */
+    workSource: jsonb().$type<SlotSource>(),
     courtId: integer().references(() => courts.id, { onDelete: "set null" }),
     /** Order on its court's queue. */
     queueOrder: integer(),
@@ -182,6 +188,7 @@ export const matches = pgTable(
     status: matchStatus().notNull().default("scheduled"),
     /** Set when an upstream correction may have invalidated this match. */
     needsReview: boolean().notNull().default(false),
+    reviewReason: text(),
     finalizedAt: timestamp({ withTimezone: true }),
     /** Set when a score changes after it was first finalized ("Updated" flag). */
     scoreChangedAt: timestamp({ withTimezone: true }),

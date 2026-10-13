@@ -5,6 +5,7 @@
  *   pnpm db:seed --format pool-swiss-bracket
  *   pnpm db:seed --no-schedule            # teams and pools only
  *   pnpm db:seed --played 3               # rounds of pool play already final (default 3 of 6; 0 = none)
+ *   pnpm db:seed --played all             # pool play finished; first bracket (or Swiss) round played
  *
  * Re-running replaces the demo tournament (matched by slug) and makes it the active one.
  * Later phases extend this script with schedules, scores, and brackets.
@@ -20,8 +21,9 @@ import * as schema from "../src/db/schema";
 import { orderBySeed, poolName, poolSizes, snakeDistribute } from "../src/engine/pools";
 import { generatePoolSchedule } from "../src/db/schedule";
 import { saveScore } from "../src/db/scores";
+import { createBracketStage, createSwissStage, generateSwissRound } from "../src/db/brackets";
 import type { Tx } from "../src/db/client";
-import { DEFAULT_POOL_FORMAT, DEFAULT_SETTINGS, defaultTiebreakers, type TournamentFormat } from "../src/engine/types";
+import { DEFAULT_BEST_OF_3, DEFAULT_POOL_FORMAT, DEFAULT_SETTINGS, defaultTiebreakers, type TournamentFormat } from "../src/engine/types";
 
 const { courts, divisions, pools, poolTeams, stages, teams, tournaments } = schema;
 
@@ -31,7 +33,8 @@ const format: TournamentFormat = fmtArg === "pool-swiss-bracket" ? "pool_swiss_b
 
 const withSchedule = !args.includes("--no-schedule");
 const playedArg = args.indexOf("--played");
-const playedRounds = playedArg >= 0 ? Number(args[playedArg + 1] ?? 3) : 3;
+const playedRaw = playedArg >= 0 ? (args[playedArg + 1] ?? "3") : "3";
+const playedRounds = playedRaw === "all" ? 99 : Number(playedRaw);
 
 // Deterministic RNG so every seed run produces the same results.
 let rngState = 20261017;
@@ -82,10 +85,11 @@ if (!url) throw new Error("DATABASE_URL is not set");
 const sql = postgres(url, { max: 1, prepare: false });
 const db = drizzle(sql, { schema, casing: "snake_case" });
 
-// Next Saturday, local date string.
+// Next Saturday in Eastern time (the demo's time zone), as "YYYY-MM-DD".
 function nextSaturday(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || 7));
   return d.toISOString().slice(0, 10);
 }
 
@@ -142,46 +146,77 @@ await db.transaction(async (tx) => {
 
   const matchCount = withSchedule ? await generatePoolSchedule(tx as unknown as Tx, t!.id) : 0;
 
+  const T = tx as unknown as Tx;
+  const seedOf = new Map(teamRows.map((tm) => [tm.id, tm.seed ?? 99]));
+  const start = new Date(`${date}T08:00:00-04:00`).getTime();
+  const MIN = 60_000;
+
+  /** Mark a match live at `liveAt`; if `finalAt` is given, finish it then with realistic sets. */
+  async function play(m: typeof schema.matches.$inferSelect, bestOf3: boolean, liveAt: number, finalAt: number | null) {
+    const sA = seedOf.get(m.teamAId!)!;
+    const sB = seedOf.get(m.teamBId!)!;
+    const sets = [playSet(sA, sB, 25), playSet(sA, sB, 25)];
+    if (bestOf3 && (sets[0]!.a > sets[0]!.b) !== (sets[1]!.a > sets[1]!.b)) sets.push(playSet(sA, sB, 15));
+    await saveScore(T, t!.id, {
+      matchId: m.id,
+      sets: finalAt === null ? [sets[0]!] : [],
+      status: "live",
+      expectedVersion: m.version,
+      actor: "Seed script",
+      now: new Date(liveAt),
+    });
+    if (finalAt !== null) {
+      await saveScore(T, t!.id, { matchId: m.id, sets, status: "final", expectedVersion: m.version + 1, actor: "Seed script", now: new Date(finalAt) });
+    }
+  }
+
   // Play the first N rounds on every court (final), and start the next round (live).
   let finals = 0;
   if (withSchedule && playedRounds > 0) {
-    const seedOf = new Map(teamRows.map((tm) => [tm.id, tm.seed ?? 99]));
     const scheduled = await tx.select().from(schema.matches).where(eq(schema.matches.stageId, stage!.id));
-    const start = new Date(`${date}T08:00:00-04:00`).getTime();
     for (const m of scheduled.sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0))) {
       const q = m.queueOrder ?? 0;
       if (q > playedRounds) continue;
-      const sA = seedOf.get(m.teamAId!)!;
-      const sB = seedOf.get(m.teamBId!)!;
-      const sets = [playSet(sA, sB, 25), playSet(sA, sB, 25)];
       const isLive = q === playedRounds;
-      const at = new Date(start + q * 50 * 60_000 + (isLive ? 10 : 45) * 60_000);
-      // Mark live at its start, then final 45 minutes later (gives realistic actual times).
-      await saveScore(tx as unknown as Tx, t!.id, {
-        matchId: m.id,
-        sets: isLive ? [sets[0]!] : [],
-        status: "live",
-        expectedVersion: m.version,
-        actor: "Seed script",
-        now: new Date(start + q * 50 * 60_000),
+      await play(m, false, start + q * 50 * MIN, isLive ? null : start + q * 50 * MIN + 45 * MIN);
+      if (!isLive) finals++;
+    }
+  }
+
+  // Later stages: brackets (and Swiss). Seeds follow live standings until a bracket match starts.
+  const later: string[] = [];
+  if (withSchedule) {
+    if (format === "pool_bracket") {
+      const gold = await createBracketStage(T, t!.id, {
+        name: "Gold",
+        sourceStageId: stage!.id,
+        entry: { from: 1, to: 2 },
+        thirdPlace: true,
+        format: DEFAULT_BEST_OF_3,
       });
-      if (!isLive) {
-        await saveScore(tx as unknown as Tx, t!.id, {
-          matchId: m.id,
-          sets,
-          status: "final",
-          expectedVersion: m.version + 1,
-          actor: "Seed script",
-          now: at,
-        });
-        finals++;
+      await createBracketStage(T, t!.id, { name: "Silver", sourceStageId: stage!.id, entry: { from: 3, to: 4 }, thirdPlace: false, format: DEFAULT_BEST_OF_3 });
+      later.push("Gold and Silver brackets");
+      if (playedRounds >= 99) {
+        const r1 = (await tx.select().from(schema.matches).where(eq(schema.matches.stageId, gold.stage.id))).filter((m) => m.round === 1);
+        for (const m of r1) await play(m, true, start + 6 * 50 * MIN, start + 6 * 50 * MIN + 60 * MIN);
+        later.push(`${r1.length} Gold round-1 matches played`);
+      }
+    } else {
+      const swiss = await createSwissStage(T, t!.id, { rounds: 3, format: DEFAULT_POOL_FORMAT });
+      await createBracketStage(T, t!.id, { name: "Gold", sourceStageId: swiss.id, entry: { from: 1, to: 8 }, thirdPlace: true, format: DEFAULT_BEST_OF_3 });
+      later.push("Swiss (3 rounds) and a Gold bracket from the top 8");
+      if (playedRounds >= 99) {
+        await generateSwissRound(T, t!.id, swiss.id);
+        const r1 = await tx.select().from(schema.matches).where(eq(schema.matches.stageId, swiss.id));
+        for (const m of r1) await play(m, false, start + 6 * 50 * MIN, start + 6 * 50 * MIN + 45 * MIN);
+        later.push(`Swiss round 1 played`);
       }
     }
   }
 
   console.log(
     `Seeded "${t!.name}" (${format}) on ${date}: ${teamRows.length} teams, pools of [${sizes.join(", ")}], ${COURTS} courts` +
-      (withSchedule ? `, ${matchCount} pool matches starting 8:00 AM (${finals} final).` : "."),
+      (withSchedule ? `, ${matchCount} pool matches starting 8:00 AM (${playedRounds >= 99 ? "all" : finals} final); ${later.join("; ")}.` : "."),
   );
 });
 

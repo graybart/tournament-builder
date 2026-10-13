@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./client";
-import { courts, divisions, matches, pools, poolTeams, scoreAudit, stages, teams, tournaments } from "./schema";
+import { computedSeeds, stagesOf, swissStandings } from "./brackets";
+import { bracketSeeds, courts, divisions, matches, pools, poolTeams, scoreAudit, stages, teams, tournaments } from "./schema";
 
 export async function listTournaments() {
   return db.select().from(tournaments).orderBy(sql`${tournaments.startDate} desc`, asc(tournaments.id));
@@ -155,4 +156,39 @@ export async function getAuditLog(tournamentId: number, matchId?: number) {
     .where(and(eq(scoreAudit.tournamentId, tournamentId), matchId ? eq(scoreAudit.matchId, matchId) : undefined))
     .orderBy(sql`${scoreAudit.id} desc`)
     .limit(500);
+}
+
+/** Brackets tab: every non-pool stage with its matches, seeds, and what standings say now. */
+export async function getBracketsView(tournamentId: number) {
+  return db.transaction(async (tx) => {
+    const tournament = (await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId)))[0];
+    if (!tournament) return null;
+    const allStages = await stagesOf(tx, tournamentId);
+    const [teamRows, courtRows] = await Promise.all([
+      tx.select().from(teams).where(eq(teams.tournamentId, tournamentId)).orderBy(asc(teams.name)),
+      tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder)),
+    ]);
+    const poolStage = allStages.find((s) => s.type === "pool") ?? null;
+    const poolSizes = poolStage
+      ? (
+          await tx
+            .select({ n: sql<number>`count(${poolTeams.teamId})::int` })
+            .from(pools)
+            .leftJoin(poolTeams, eq(poolTeams.poolId, pools.id))
+            .where(eq(pools.stageId, poolStage.id))
+            .groupBy(pools.id)
+        ).map((r) => r.n)
+      : [];
+    const out = [];
+    for (const s of allStages.filter((x) => x.type !== "pool")) {
+      const [ms, seeds] = await Promise.all([
+        tx.select().from(matches).where(eq(matches.stageId, s.id)).orderBy(asc(matches.round), asc(matches.bracketPos)),
+        tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, s.id)).orderBy(asc(bracketSeeds.seed)),
+      ]);
+      const computed = s.type === "bracket" ? await computedSeeds(tx, tournamentId, s) : null;
+      const swissRows = s.type === "swiss" ? await swissStandings(tx, tournamentId, s) : null;
+      out.push({ stage: s, matches: ms, seeds, computed, swissRows });
+    }
+    return { tournament, stages: allStages, poolStage, poolSizes, teams: teamRows, courts: courtRows, views: out };
+  });
 }
