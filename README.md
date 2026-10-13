@@ -11,7 +11,7 @@ TypeScript, Tailwind, Drizzle ORM, and Postgres (Neon). Deploys to Vercel.
 | b | Pool schedule generation, court queues | ✅ |
 | c | Score entry, standings, tiebreakers | ✅ |
 | d | Swiss rounds, bracket seeding and display | ✅ |
-| e | Public team, pool, and court views | ⏳ |
+| e | Public team, pool, and court views | ✅ |
 | f | Full tests and deploy guide | ⏳ |
 
 ## Requirements
@@ -106,6 +106,25 @@ pnpm db:seed --played all                  # pool play done, first Gold (or Swis
 - **Swiss:** after pools, every team plays N rounds against teams on the same record, avoiding rematches. One
   round is generated at a time once the previous round is final; odd counts get a bye (never twice for the
   same team). Brackets can be seeded from the Swiss standings.
+
+## How the public site works
+
+- **Pages** (no login), at `/<tournament-link-name>`: home (live now, my teams, recently corrected scores), Find my
+  team (search + ★ follow, saved on that phone), team page (next match, full schedule incl. work duties, pool
+  standings, bracket path with "if they win"), pools, courts (now/next per court + all-courts grid with
+  filters), and brackets (round tabs on phones, Swiss standings and rounds).
+- **Live updates without hammering the server:** each open page polls `/api/t/<slug>/rev` (a ~50-byte response,
+  cached at the CDN for 5 s) every 12 s while the page is visible, slowing to 20–30 s when nothing changes and
+  stopping when the phone is locked or the tab is hidden. Only when the revision changes does it download
+  `/api/t/<slug>/snapshot?rev=N` (all public data, ~5 KB gzipped), which is cached forever per revision.
+- **Times are re-estimated on the phone** every 30 s from the court queues, so a court that's running late
+  shows later "~" times without anyone editing the schedule.
+- **Staleness is obvious:** a bar at the top always says when the last change was and when the page last
+  checked. It turns amber if updates fail or nothing has been confirmed for the "stale after" minutes set on
+  Settings, and red when the phone is offline or much later.
+- **Bracket times** follow stage dependencies: brackets fed by pool play start when pool play ends and run side
+  by side (Gold and Silver interleave on courts); a Swiss-fed bracket shows "TBD" until every Swiss round is
+  paired.
 
 ## Project layout
 

@@ -198,11 +198,39 @@ export function findConflicts(
 
 // ---------- whole-tournament estimates with dependencies ----------
 
+export interface StageDep {
+  id: number;
+  /** Stage this one is seeded from (bracket → pools or Swiss; Swiss → pools). Null for pool play. */
+  sourceStageId: number | null;
+}
+
+/**
+ * Stage dependency graph. `level` is how many stages deep a stage sits (pool play 0, Swiss or a
+ * pool-fed bracket 1, a Swiss-fed bracket 2). `ancestors` are the stages that must finish before
+ * it can start. Brackets fed by the same stage (Gold and Silver) share a level and run side by side.
+ */
+export function stageGraph(stages: StageDep[]) {
+  const byId = new Map(stages.map((s) => [s.id, s]));
+  const level = new Map<number, number>();
+  const ancestors = new Map<number, number[]>();
+  const walk = (id: number, seen: Set<number>): number[] => {
+    const src = byId.get(id)?.sourceStageId;
+    if (src == null || seen.has(src) || !byId.has(src)) return [];
+    seen.add(src);
+    return [src, ...walk(src, seen)];
+  };
+  for (const s of stages) {
+    const a = walk(s.id, new Set([s.id]));
+    ancestors.set(s.id, a);
+    level.set(s.id, a.length);
+  }
+  return { level, ancestors };
+}
+
 export interface PlanItem extends QueueItem {
   courtId: number | null;
   queueOrder: number | null;
-  /** Stage order within its division; later stages wait for earlier ones to finish. */
-  stageOrder: number;
+  stageId: number;
   /** Matches whose result this match needs (bracket feeders). */
   feeders: number[];
 }
@@ -211,11 +239,16 @@ export interface PlanItem extends QueueItem {
  * Estimate every match's start/end across all courts, honoring:
  * - each court's queue order,
  * - bracket feeders (a semifinal can't start before both quarterfinals end),
- * - stage order (bracket/Swiss matches wait for the previous stage's last match).
+ * - stage dependencies (a bracket can't start before the stage that seeds it has finished).
  * Iterates until stable (dependencies cross courts). Matches without a court get an estimate
  * only from their constraints.
  */
-export function estimateSchedule(items: PlanItem[], minutesPerMatch: number, now?: Date): Map<number, Estimate> {
+export function estimateSchedule(
+  items: PlanItem[],
+  minutesPerMatch: number,
+  now?: Date,
+  ancestors: Map<number, number[]> = new Map(),
+): Map<number, Estimate> {
   const byCourt = new Map<number, PlanItem[]>();
   for (const it of items) {
     if (it.courtId === null) continue;
@@ -226,14 +259,11 @@ export function estimateSchedule(items: PlanItem[], minutesPerMatch: number, now
   for (const list of byCourt.values()) list.sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0) || a.id - b.id);
 
   let est = new Map<number, Estimate>();
-  const stageOrders = [...new Set(items.map((i) => i.stageOrder))].sort((a, b) => a - b);
-
   for (let iter = 0; iter < 12; iter++) {
-    // Constraints from the previous pass.
     const stageEnd = new Map<number, number>();
     for (const it of items) {
       const e = est.get(it.id);
-      if (e) stageEnd.set(it.stageOrder, Math.max(stageEnd.get(it.stageOrder) ?? 0, e.end.getTime()));
+      if (e) stageEnd.set(it.stageId, Math.max(stageEnd.get(it.stageId) ?? 0, e.end.getTime()));
     }
     const derived = (it: PlanItem): Date | null => {
       let t = 0;
@@ -241,10 +271,7 @@ export function estimateSchedule(items: PlanItem[], minutesPerMatch: number, now
         const e = est.get(f);
         if (e) t = Math.max(t, e.end.getTime());
       }
-      for (const so of stageOrders) {
-        if (so >= it.stageOrder) break;
-        t = Math.max(t, stageEnd.get(so) ?? 0);
-      }
+      for (const a of ancestors.get(it.stageId) ?? []) t = Math.max(t, stageEnd.get(a) ?? 0);
       return t ? new Date(t) : null;
     };
 
@@ -276,6 +303,63 @@ export function estimateSchedule(items: PlanItem[], minutesPerMatch: number, now
   return est;
 }
 
+/**
+ * Where to put new matches (given in play order) so each starts as early as possible.
+ * For each match: compute when it could be ready (feeders done, earlier stages done), then on
+ * every court find its place in time order and the start it would get; take the earliest
+ * (ties → first court). Later matches on that court shift as needed. Returns the new court
+ * queues (match ids in order) for every court.
+ */
+export function placeMatches(
+  existing: PlanItem[],
+  fresh: PlanItem[],
+  courtIds: number[],
+  minutesPerMatch: number,
+  ancestors: Map<number, number[]>,
+): Map<number, number[]> {
+  const queues = new Map<number, number[]>(courtIds.map((c) => [c, []]));
+  const all = new Map<number, PlanItem>();
+  for (const it of existing
+    .filter((x) => x.courtId !== null && queues.has(x.courtId))
+    .sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0))) {
+    queues.get(it.courtId!)!.push(it.id);
+    all.set(it.id, it);
+  }
+  for (const it of existing) if (!all.has(it.id)) all.set(it.id, it);
+  const placed: PlanItem[] = [];
+
+  const snapshot = () =>
+    [...all.values()].map((it) => {
+      for (const [c, q] of queues) {
+        const i = q.indexOf(it.id);
+        if (i >= 0) return { ...it, courtId: c, queueOrder: i };
+      }
+      return { ...it, courtId: null, queueOrder: null };
+    });
+
+  for (const f of fresh) {
+    all.set(f.id, { ...f, courtId: null, queueOrder: null });
+    const est = estimateSchedule(snapshot(), minutesPerMatch, undefined, ancestors);
+    const ready = est.get(f.id)?.start.getTime() ?? 0; // unplaced → estimated from constraints only
+    // Earliest start wins; on a tie, prefer the spot that delays the fewest minutes of later matches.
+    let best: { court: number; idx: number; start: number; push: number } | null = null;
+    for (const c of courtIds) {
+      const q = queues.get(c)!;
+      let idx = 0;
+      while (idx < q.length && (est.get(q[idx]!)?.start.getTime() ?? 0) <= ready) idx++;
+      const prevEnd = idx > 0 ? (est.get(q[idx - 1]!)?.end.getTime() ?? 0) : 0;
+      const start = Math.max(ready, prevEnd);
+      const nextStart = idx < q.length ? (est.get(q[idx]!)?.start.getTime() ?? Infinity) : Infinity;
+      const push = Math.max(0, start + minutesPerMatch * MIN - nextStart);
+      if (!best || start < best.start || (start === best.start && push < best.push)) best = { court: c, idx, start, push };
+    }
+    if (!best) continue;
+    queues.get(best.court)!.splice(best.idx, 0, f.id);
+    placed.push(f);
+  }
+  return queues;
+}
+
 // ---------- stage order on a court ----------
 
 export interface StageOrderItem {
@@ -283,13 +367,14 @@ export interface StageOrderItem {
   number: number;
   courtId: number | null;
   queueOrder: number | null;
-  stageOrder: number;
+  /** Stage depth from stageGraph(): pool play 0, brackets/Swiss 1, … */
+  level: number;
   stageName: string;
 }
 
 /**
  * Matches queued ahead of matches from an *earlier* stage on the same court — e.g. a Gold bracket
- * match dragged into the middle of pool play. Allowed, but easy to do by accident, so it's a warning.
+ * match dragged into the middle of pool play. Parallel stages (Gold and Silver) may interleave freely. Allowed, but easy to do by accident, so it's a warning.
  * Returns one issue per out-of-place match (the later-stage one), naming the court.
  */
 export function findStageOrderIssues(items: StageOrderItem[], courtName: (id: number) => string): Conflict[] {
@@ -300,7 +385,7 @@ export function findStageOrderIssues(items: StageOrderItem[], courtName: (id: nu
     list.sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0));
     for (let i = 0; i < list.length; i++) {
       const m = list[i]!;
-      const laterEarlier = list.slice(i + 1).filter((x) => x.stageOrder < m.stageOrder);
+      const laterEarlier = list.slice(i + 1).filter((x) => x.level < m.level);
       if (!laterEarlier.length) continue;
       out.push({
         kind: "stage_order",

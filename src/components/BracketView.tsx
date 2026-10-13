@@ -11,9 +11,12 @@ import type { BVMatch, BVRound, BVSide } from "@/lib/bracketView";
 export function BracketView({
   rounds,
   hrefBase,
+  teamHrefBase,
   highlightTeamId,
   label,
 }: {
+  /** When set (and matches aren't links), team names link to `${teamHrefBase}/${teamId}`. */
+  teamHrefBase?: string;
   rounds: BVRound[];
   /** Each match links to `${hrefBase}/${matchId}` when set. */
   hrefBase?: string;
@@ -61,7 +64,7 @@ export function BracketView({
                 <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-navy/70">{r.name}</h3>
                 <div className="flex flex-1 flex-col justify-around gap-3">
                   {r.matches.map((m) => (
-                    <MatchBox key={m.id} m={m} href={hrefBase ? `${hrefBase}/${m.id}` : undefined} highlightTeamId={highlightTeamId} />
+                    <MatchBox key={m.id} m={m} href={hrefBase ? `${hrefBase}/${m.id}` : undefined} teamHrefBase={teamHrefBase} highlightTeamId={highlightTeamId} />
                   ))}
                 </div>
               </section>
@@ -71,7 +74,7 @@ export function BracketView({
       ) : (
         <section aria-label={rounds[view]!.name} className="flex flex-col gap-3">
           {rounds[view]!.matches.map((m) => (
-            <MatchBox key={m.id} m={m} href={hrefBase ? `${hrefBase}/${m.id}` : undefined} highlightTeamId={highlightTeamId} big />
+            <MatchBox key={m.id} m={m} href={hrefBase ? `${hrefBase}/${m.id}` : undefined} teamHrefBase={teamHrefBase} highlightTeamId={highlightTeamId} big />
           ))}
         </section>
       )}
@@ -79,12 +82,32 @@ export function BracketView({
   );
 }
 
-function SideRow({ s, sets, which, highlight, big }: { s: BVSide; sets: BVMatch["sets"]; which: "a" | "b"; highlight: boolean; big?: boolean }) {
+function SideRow({
+  s,
+  sets,
+  which,
+  highlight,
+  big,
+  teamHref,
+}: {
+  s: BVSide;
+  sets: BVMatch["sets"];
+  which: "a" | "b";
+  highlight: boolean;
+  big?: boolean;
+  teamHref?: string;
+}) {
   return (
     <div className={"flex items-center gap-2 px-3 py-2 " + (highlight ? "bg-lightgold/40 " : "") + (s.winner ? "font-bold" : "")}>
       <span className="w-6 shrink-0 text-xs tabular-nums text-navy/60">{s.seed ?? ""}</span>
       <span className={"min-w-0 flex-1 truncate " + (big ? "text-base " : "text-sm ") + (s.placeholder ? "italic text-navy/60" : "")}>
-        {s.name}
+        {teamHref ? (
+          <Link prefetch={false} href={teamHref} className="underline-offset-2 hover:underline">
+            {s.name}
+          </Link>
+        ) : (
+          s.name
+        )}
         {s.winner && <span className="sr-only"> (winner)</span>}
       </span>
       <span className="flex gap-2 text-sm tabular-nums">
@@ -98,7 +121,20 @@ function SideRow({ s, sets, which, highlight, big }: { s: BVSide; sets: BVMatch[
   );
 }
 
-function MatchBox({ m, href, highlightTeamId, big }: { m: BVMatch; href?: string; highlightTeamId?: number; big?: boolean }) {
+function MatchBox({
+  m,
+  href,
+  teamHrefBase,
+  highlightTeamId,
+  big,
+}: {
+  m: BVMatch;
+  href?: string;
+  teamHrefBase?: string;
+  highlightTeamId?: number;
+  big?: boolean;
+}) {
+  const teamHref = (side: BVSide) => (!href && teamHrefBase && side.teamId ? `${teamHrefBase}/${side.teamId}` : undefined);
   const border = m.needsReview ? "border-buzz" : m.status === "live" ? "border-azalea" : "border-navy/15";
   const body = (
     <div className={"overflow-hidden rounded-md border-2 bg-white shadow-sm " + border}>
@@ -113,14 +149,14 @@ function MatchBox({ m, href, highlightTeamId, big }: { m: BVMatch; href?: string
           {m.updated && <span className="rounded bg-buzz px-1.5 font-bold uppercase text-navy">Updated</span>}
         </span>
       </div>
-      <SideRow s={m.a} sets={m.sets} which="a" highlight={!!highlightTeamId && m.a.teamId === highlightTeamId} big={big} />
+      <SideRow s={m.a} sets={m.sets} which="a" highlight={!!highlightTeamId && m.a.teamId === highlightTeamId} big={big} teamHref={teamHref(m.a)} />
       <div className="border-t border-navy/10" />
-      <SideRow s={m.b} sets={m.sets} which="b" highlight={!!highlightTeamId && m.b.teamId === highlightTeamId} big={big} />
+      <SideRow s={m.b} sets={m.sets} which="b" highlight={!!highlightTeamId && m.b.teamId === highlightTeamId} big={big} teamHref={teamHref(m.b)} />
       {m.needsReview && <p className="bg-buzz/20 px-3 py-1 text-xs font-semibold">⚠ Needs review: {m.reviewReason}</p>}
     </div>
   );
   return href ? (
-    <Link href={href} className="block rounded-md focus-visible:outline-3" aria-label={`Match ${m.number}: ${m.a.name} vs ${m.b.name}`}>
+    <Link prefetch={false} href={href} className="block rounded-md focus-visible:outline-3" aria-label={`Match ${m.number}: ${m.a.name} vs ${m.b.name}`}>
       {body}
     </Link>
   ) : (

@@ -1,0 +1,138 @@
+import "server-only";
+import { cache } from "react";
+import { asc, eq, inArray } from "drizzle-orm";
+import { db, type Tx } from "./client";
+import { bracketSeeds, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
+import { swissStandings } from "./brackets";
+import { poolStandings } from "@/lib/poolStandings";
+import type { BracketStageConfig, SwissStageConfig } from "@/engine/types";
+import type { Snapshot } from "@/lib/snapshot";
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/** Current revision for a slug (cheap; polled by every viewer through the CDN). */
+export async function getRevision(slug: string) {
+  const [t] = await db
+    .select({ rev: tournaments.revision, updatedAt: tournaments.updatedAt })
+    .from(tournaments)
+    .where(eq(tournaments.slug, slug));
+  return t ?? null;
+}
+
+/**
+ * Build the public snapshot in one read-only, repeatable-read transaction so the revision and the
+ * data always agree. Deduped per request with React `cache`.
+ */
+export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | null> => {
+  return db.transaction(
+    async (tx) => {
+      const [t] = await tx.select().from(tournaments).where(eq(tournaments.slug, slug));
+      if (!t) return null;
+      const divs = await tx.select({ id: divisions.id }).from(divisions).where(eq(divisions.tournamentId, t.id));
+      const divIds = divs.map((d) => d.id);
+      const [courtRows, teamRows, stageRows] = await Promise.all([
+        tx.select().from(courts).where(eq(courts.tournamentId, t.id)).orderBy(asc(courts.sortOrder), asc(courts.id)),
+        tx.select().from(teams).where(eq(teams.tournamentId, t.id)).orderBy(asc(teams.name)),
+        divIds.length
+          ? tx.select().from(stages).where(inArray(stages.divisionId, divIds)).orderBy(asc(stages.sortOrder), asc(stages.id))
+          : Promise.resolve([] as (typeof stages.$inferSelect)[]),
+      ]);
+      const stageIds = stageRows.map((s) => s.id);
+      const [poolRows, matchRows, seedRows] = stageIds.length
+        ? await Promise.all([
+            tx.select().from(pools).where(inArray(pools.stageId, stageIds)).orderBy(asc(pools.sortOrder), asc(pools.id)),
+            tx.select().from(matches).where(inArray(matches.stageId, stageIds)).orderBy(asc(matches.number)),
+            tx.select().from(bracketSeeds).where(inArray(bracketSeeds.stageId, stageIds)).orderBy(asc(bracketSeeds.seed)),
+          ])
+        : [[], [], []];
+      const members = poolRows.length
+        ? await tx.select().from(poolTeams).where(inArray(poolTeams.poolId, poolRows.map((p) => p.id))).orderBy(asc(poolTeams.position))
+        : [];
+
+      const nameOf = new Map(teamRows.map((x) => [x.id, x.name]));
+      const name = (id: number) => nameOf.get(id) ?? "?";
+
+      const snapPools: Snapshot["pools"] = [];
+      for (const s of stageRows.filter((x) => x.type === "pool")) {
+        const ps = poolRows.filter((p) => p.stageId === s.id);
+        const all = poolStandings(s, ps, members, matchRows.filter((m) => m.stageId === s.id), name);
+        for (const p of all) {
+          snapPools.push({
+            id: p.pool.id,
+            stageId: s.id,
+            name: p.pool.name,
+            teamIds: members.filter((m) => m.poolId === p.pool.id).map((m) => m.teamId),
+            standings: p.rows,
+            completed: p.completed,
+            total: p.total,
+            overridden: p.overridden,
+          });
+        }
+      }
+
+      const swiss: Snapshot["swiss"] = {};
+      for (const s of stageRows.filter((x) => x.type === "swiss")) {
+        swiss[s.id] = await swissStandings(tx as unknown as Tx, t.id, s);
+      }
+
+      const seeds: Snapshot["seeds"] = {};
+      for (const r of seedRows) (seeds[r.stageId] ??= []).push({ seed: r.seed, teamId: r.teamId, label: r.label });
+
+      return {
+        rev: t.revision,
+        updatedAt: t.updatedAt.toISOString(),
+        generatedAt: new Date().toISOString(),
+        tournament: {
+          name: t.name,
+          slug: t.slug,
+          venue: t.venue,
+          startDate: t.startDate,
+          endDate: t.endDate,
+          timezone: t.timezone,
+          staleAfterMinutes: t.settings.staleAfterMinutes,
+          minutesPerMatch: t.settings.defaultMatchMinutes,
+        },
+        courts: courtRows.map((c) => ({ id: c.id, name: c.name })),
+        teams: teamRows.map((x) => ({ id: x.id, name: x.name, club: x.club })),
+        stages: stageRows.map((s) => ({
+          id: s.id,
+          type: s.type,
+          name: s.name,
+          order: s.sortOrder,
+          format: s.matchFormat,
+          startsAt: iso(s.startsAt),
+          sourceStageId: s.type === "pool" ? null : (s.config as BracketStageConfig | SwissStageConfig).sourceStageId,
+          rounds: s.type === "swiss" ? (s.config as SwissStageConfig).rounds : null,
+          byes: s.type === "swiss" ? ((s.config as SwissStageConfig).byes ?? []) : [],
+        })),
+        pools: snapPools,
+        matches: matchRows.map((m) => ({
+          id: m.id,
+          number: m.number,
+          stageId: m.stageId,
+          poolId: m.poolId,
+          round: m.round,
+          pos: m.bracketPos,
+          a: m.teamAId,
+          b: m.teamBId,
+          work: m.workTeamId,
+          aSrc: m.teamASource,
+          bSrc: m.teamBSource,
+          courtId: m.courtId,
+          queue: m.queueOrder,
+          est: iso(m.estStart),
+          notBefore: iso(m.notBefore),
+          start: iso(m.actualStart),
+          end: iso(m.actualEnd),
+          status: m.status,
+          sets: m.sets,
+          changedAt: iso(m.scoreChangedAt),
+          review: m.needsReview,
+        })),
+        seeds,
+        swiss,
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+});

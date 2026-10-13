@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
 import type { Tx } from "./client";
 import { courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
 import { planPoolStage } from "@/engine/schedule";
-import { estimateSchedule } from "@/engine/queue";
+import { estimateSchedule, stageGraph } from "@/engine/queue";
 import type { PoolStageConfig, SlotSource } from "@/engine/types";
 import { zonedToUtc } from "@/lib/time";
 
@@ -30,6 +30,21 @@ export async function poolStageFor(tx: Tx, tournamentId: number) {
   return row?.stage ?? null;
 }
 
+/** Stage dependency graph for a tournament (which stage seeds which). */
+export async function stageGraphOf(tx: Tx, tournamentId: number) {
+  const rows = await tx
+    .select({ id: stages.id, type: stages.type, config: stages.config })
+    .from(stages)
+    .innerJoin(divisions, eq(divisions.id, stages.divisionId))
+    .where(eq(divisions.tournamentId, tournamentId));
+  return stageGraph(
+    rows.map((r) => ({
+      id: r.id,
+      sourceStageId: r.type === "pool" ? null : ((r.config as { sourceStageId?: number }).sourceStageId ?? null),
+    })),
+  );
+}
+
 /** Feeder match ids for a match (bracket winner/loser sources). */
 export function feedersOf(m: { teamASource: SlotSource | null; teamBSource: SlotSource | null }): number[] {
   return [m.teamASource, m.teamBSource]
@@ -47,10 +62,11 @@ export async function recomputeEstimates(tx: Tx, tournamentId: number) {
   const stageIds = await stageIdsOf(tx, tournamentId);
   if (stageIds.length === 0) return;
   const rows = await tx
-    .select({ m: matches, stageStart: stages.startsAt, stageOrder: stages.sortOrder })
+    .select({ m: matches, stageStart: stages.startsAt })
     .from(matches)
     .innerJoin(stages, eq(stages.id, matches.stageId))
     .where(inArray(matches.stageId, stageIds));
+  const { ancestors } = await stageGraphOf(tx, tournamentId);
 
   const est = estimateSchedule(
     rows.map((r) => ({
@@ -62,10 +78,12 @@ export async function recomputeEstimates(tx: Tx, tournamentId: number) {
       stageStart: r.stageStart,
       courtId: r.m.courtId,
       queueOrder: r.m.queueOrder,
-      stageOrder: r.stageOrder,
+      stageId: r.m.stageId,
       feeders: feedersOf(r.m),
     })),
     t.settings.defaultMatchMinutes,
+    undefined,
+    ancestors,
   );
   for (const r of rows) {
     const next = est.get(r.m.id)?.start ?? null;

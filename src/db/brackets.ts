@@ -3,7 +3,8 @@
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import type { Tx } from "./client";
 import { bracketSeeds, courts, divisions, matches, pools, poolTeams, scoreAudit, stages, teams, tournaments } from "./schema";
-import { compactQueues, recomputeEstimates, ScheduleError } from "./schedule";
+import { compactQueues, feedersOf, recomputeEstimates, refreshMovedFlags, ScheduleError, stageGraphOf } from "./schedule";
+import { placeMatches, type PlanItem } from "@/engine/queue";
 import { buildBracket, resolveBracket } from "@/engine/bracket";
 import { bracketEntrantCount, seedFromPools, seedFromRanking, type SeedEntry } from "@/engine/seeding";
 import { computeStandings, type StandingRow } from "@/engine/standings";
@@ -105,86 +106,78 @@ export async function computedSeeds(tx: Tx, tournamentId: number, bracket: Stage
 // ---------- court placement ----------
 
 /**
- * Put new matches (given in play order) on whichever court frees up first. Each goes after the
- * last match of its own or an earlier stage on that court, so e.g. Swiss rounds created after a
- * bracket still play before it.
+ * Put new matches (given in play order) where each can start earliest — usually as soon as the
+ * stage that seeds it ends, running side by side with parallel brackets (Gold and Silver).
  *
- * The choice is made on the *computed* queues (ignoring hand moves) and recorded as the planned
- * placement; the live queues get the same court, inserted at the matching stage position.
+ * The choice is made on the *computed* layout (ignoring hand moves) and recorded as the planned
+ * placement. In the live queues each new match goes just before the first match that follows it
+ * in the computed order, so organizers' hand moves elsewhere are left alone.
  */
 async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: number[]) {
   if (!matchIds.length) return;
-  await recomputeEstimates(tx, tournamentId);
   const [t] = await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId));
-  const dur = (t?.settings.defaultMatchMinutes ?? 50) * 60_000;
   const courtRows = await tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
   if (!courtRows.length) return;
   const stageIds = (await stagesOf(tx, tournamentId)).map((x) => x.id);
   const rows = await tx
-    .select({
-      id: matches.id,
-      courtId: matches.courtId,
-      q: matches.queueOrder,
-      pCourt: matches.plannedCourtId,
-      pq: matches.plannedQueueOrder,
-      est: matches.estStart,
-      stageOrder: stages.sortOrder,
-    })
+    .select({ m: matches, stageStart: stages.startsAt })
     .from(matches)
     .innerJoin(stages, eq(stages.id, matches.stageId))
     .where(inArray(matches.stageId, stageIds));
+  const { ancestors } = await stageGraphOf(tx, tournamentId);
   const fresh = new Set(matchIds);
-  const stageOrderOf = new Map(rows.map((r) => [r.id, r.stageOrder]));
-  type Slot = { id: number; stageOrder: number; end: number };
-  const planned = new Map<number, Slot[]>(courtRows.map((c) => [c.id, []]));
-  const live = new Map<number, Slot[]>(courtRows.map((c) => [c.id, []]));
-  for (const r of rows.filter((r) => !fresh.has(r.id)).sort((a, b) => (a.pq ?? 0) - (b.pq ?? 0))) {
-    if (r.pCourt !== null && planned.has(r.pCourt)) planned.get(r.pCourt)!.push({ id: r.id, stageOrder: r.stageOrder, end: (r.est?.getTime() ?? 0) + dur });
+  const toItem = (r: (typeof rows)[number], planned: boolean): PlanItem => ({
+    id: r.m.id,
+    status: r.m.status,
+    actualStart: r.m.actualStart,
+    actualEnd: r.m.actualEnd,
+    notBefore: r.m.notBefore,
+    stageStart: r.stageStart,
+    courtId: fresh.has(r.m.id) ? null : planned ? r.m.plannedCourtId : r.m.courtId,
+    queueOrder: fresh.has(r.m.id) ? null : planned ? r.m.plannedQueueOrder : r.m.queueOrder,
+    stageId: r.m.stageId,
+    feeders: feedersOf(r.m),
+  });
+  const byId = new Map(rows.map((r) => [r.m.id, r]));
+  const planned = placeMatches(
+    rows.filter((r) => !fresh.has(r.m.id)).map((r) => toItem(r, true)),
+    matchIds.map((id) => toItem(byId.get(id)!, true)),
+    courtRows.map((c) => c.id),
+    t?.settings.defaultMatchMinutes ?? 50,
+    ancestors,
+  );
+
+  // Live queues: existing order, with each new match inserted before its computed successor.
+  const live = new Map<number, number[]>(courtRows.map((c) => [c.id, []]));
+  for (const r of rows.filter((r) => !fresh.has(r.m.id) && r.m.courtId !== null).sort((a, b) => (a.m.queueOrder ?? 0) - (b.m.queueOrder ?? 0))) {
+    live.get(r.m.courtId!)?.push(r.m.id);
   }
-  for (const r of rows.filter((r) => !fresh.has(r.id)).sort((a, b) => (a.q ?? 0) - (b.q ?? 0))) {
-    if (r.courtId !== null && live.has(r.courtId)) live.get(r.courtId)!.push({ id: r.id, stageOrder: r.stageOrder, end: 0 });
+  for (const [courtId, pq] of planned) {
+    pq.forEach((id, i) => {
+      if (!fresh.has(id)) return;
+      const lq = live.get(courtId)!;
+      const successor = pq.slice(i + 1).find((x) => lq.includes(x));
+      lq.splice(successor === undefined ? lq.length : lq.indexOf(successor), 0, id);
+    });
   }
-  const insertAt = (q: Slot[], so: number) => {
-    let idx = 0;
-    for (let i = 0; i < q.length; i++) if (q[i]!.stageOrder <= so) idx = i + 1;
-    return idx;
-  };
-  for (const id of matchIds) {
-    const so = stageOrderOf.get(id) ?? 0;
-    let bestCourt = courtRows[0]!.id;
-    let bestIdx = 0;
-    let bestEnd = Infinity;
-    for (const c of courtRows) {
-      const q = planned.get(c.id)!;
-      const idx = insertAt(q, so);
-      const end = idx > 0 ? q[idx - 1]!.end : 0;
-      if (end < bestEnd) {
-        bestEnd = end;
-        bestCourt = c.id;
-        bestIdx = idx;
-      }
-    }
-    planned.get(bestCourt)!.splice(bestIdx, 0, { id, stageOrder: so, end: bestEnd + dur });
-    const lq = live.get(bestCourt)!;
-    lq.splice(insertAt(lq, so), 0, { id, stageOrder: so, end: 0 });
-  }
-  const before = new Map(rows.map((r) => [r.id, r]));
-  for (const [courtId, q] of planned) {
-    for (let i = 0; i < q.length; i++) {
-      const b = before.get(q[i]!.id);
-      if (fresh.has(q[i]!.id) || b?.pq !== i || b?.pCourt !== courtId) {
-        await tx.update(matches).set({ plannedCourtId: courtId, plannedQueueOrder: i }).where(eq(matches.id, q[i]!.id));
-      }
-    }
-  }
-  for (const [courtId, q] of live) {
-    for (let i = 0; i < q.length; i++) {
-      const b = before.get(q[i]!.id);
-      if (fresh.has(q[i]!.id) || b?.q !== i || b?.courtId !== courtId) {
-        await tx.update(matches).set({ courtId, queueOrder: i }).where(eq(matches.id, q[i]!.id));
+
+  for (const [courtId, pq] of planned) {
+    for (let i = 0; i < pq.length; i++) {
+      const r = byId.get(pq[i]!)!;
+      if (fresh.has(pq[i]!) || r.m.plannedCourtId !== courtId || r.m.plannedQueueOrder !== i) {
+        await tx.update(matches).set({ plannedCourtId: courtId, plannedQueueOrder: i }).where(eq(matches.id, pq[i]!));
       }
     }
   }
+  for (const [courtId, lq] of live) {
+    for (let i = 0; i < lq.length; i++) {
+      const r = byId.get(lq[i]!)!;
+      if (fresh.has(lq[i]!) || r.m.courtId !== courtId || r.m.queueOrder !== i) {
+        await tx.update(matches).set({ courtId, queueOrder: i }).where(eq(matches.id, lq[i]!));
+      }
+    }
+  }
+  await refreshMovedFlags(tx, tournamentId);
   await recomputeEstimates(tx, tournamentId);
 }
 

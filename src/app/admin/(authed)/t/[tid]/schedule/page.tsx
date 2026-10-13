@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { getScheduleView } from "@/db/queries";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { findConflicts, findStageOrderIssues, type Conflict } from "@/engine/queue";
+import { findConflicts, findStageOrderIssues, stageGraph, type Conflict } from "@/engine/queue";
 import { db, type Tx } from "@/db/client";
 import { latestSnapshot } from "@/db/snapshots";
 import { defaultStageStart } from "@/db/schedule";
@@ -46,6 +46,9 @@ export default async function SchedulePage({
     (id) => teamName.get(id) ?? "Unknown team",
   );
   const stageById = new Map(stages.map((s) => [s.id, s]));
+  const { level: levels } = stageGraph(
+    stages.map((s) => ({ id: s.id, sourceStageId: s.type === "pool" ? null : ((s.config as { sourceStageId?: number }).sourceStageId ?? null) })),
+  );
   conflicts.push(
     ...findStageOrderIssues(
       matches.map((m) => ({
@@ -53,7 +56,7 @@ export default async function SchedulePage({
         number: m.number,
         courtId: m.courtId,
         queueOrder: m.queueOrder,
-        stageOrder: stageById.get(m.stageId)?.sortOrder ?? 0,
+        level: levels.get(m.stageId) ?? 0,
         stageName: stageById.get(m.stageId)?.name ?? "",
       })),
       (id) => courts.find((c) => c.id === id)?.name ?? "court",

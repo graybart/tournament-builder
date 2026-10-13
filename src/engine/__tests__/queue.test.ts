@@ -132,14 +132,14 @@ describe("findConflicts", () => {
   });
 });
 
-import { estimateSchedule, type PlanItem } from "../queue";
+import { estimateSchedule, placeMatches, stageGraph, type PlanItem } from "../queue";
 
 describe("estimateSchedule", () => {
   const item = (o: Partial<PlanItem> & { id: number }): PlanItem => ({
     status: "scheduled",
     courtId: 1,
     queueOrder: 0,
-    stageOrder: 0,
+    stageId: 0,
     feeders: [],
     stageStart: T0,
     ...o,
@@ -157,29 +157,39 @@ describe("estimateSchedule", () => {
     expect(est.get(3)!.start).toEqual(at(80));
   });
 
-  it("a later stage waits for the earlier stage's last match", () => {
+  it("a bracket waits for the stage that seeds it; parallel brackets don't wait for each other", () => {
+    const { ancestors } = stageGraph([
+      { id: 0, sourceStageId: null }, // pools
+      { id: 1, sourceStageId: 0 }, // Gold
+      { id: 2, sourceStageId: 0 }, // Silver
+    ]);
     const est = estimateSchedule(
       [
-        item({ id: 1, courtId: 1, queueOrder: 0, stageOrder: 0 }),
-        item({ id: 2, courtId: 1, queueOrder: 1, stageOrder: 0 }), // pool play ends at 100 on court 1
-        item({ id: 3, courtId: 2, queueOrder: 0, stageOrder: 1 }), // bracket on idle court 2
+        item({ id: 1, courtId: 1, queueOrder: 0, stageId: 0 }),
+        item({ id: 2, courtId: 1, queueOrder: 1, stageId: 0 }), // pool play ends at 100 on court 1
+        item({ id: 3, courtId: 2, queueOrder: 0, stageId: 1 }), // Gold on idle court 2
+        item({ id: 4, courtId: 2, queueOrder: 1, stageId: 1 }),
+        item({ id: 5, courtId: 3, queueOrder: 0, stageId: 2 }), // Silver on court 3
       ],
       50,
+      undefined,
+      ancestors,
     );
     expect(est.get(3)!.start).toEqual(at(100));
+    expect(est.get(5)!.start).toEqual(at(100)); // not after Gold's last match (200)
   });
 });
 
 import { findStageOrderIssues } from "../queue";
 
 describe("findStageOrderIssues", () => {
-  const it2 = (id: number, courtId: number, q: number, stageOrder: number) => ({
+  const it2 = (id: number, courtId: number, q: number, level: number) => ({
     id,
     number: id,
     courtId,
     queueOrder: q,
-    stageOrder,
-    stageName: stageOrder === 0 ? "Pool Play" : "Gold",
+    level,
+    stageName: level === 0 ? "Pool Play" : "Gold",
   });
   it("flags a bracket match queued ahead of pool matches", () => {
     const issues = findStageOrderIssues([it2(1, 1, 0, 0), it2(9, 1, 1, 1), it2(2, 1, 2, 0), it2(3, 1, 3, 0)], () => "Court 1");
@@ -189,5 +199,73 @@ describe("findStageOrderIssues", () => {
   });
   it("is quiet when stages are in order on every court", () => {
     expect(findStageOrderIssues([it2(1, 1, 0, 0), it2(9, 1, 1, 1), it2(2, 2, 0, 0)], () => "")).toEqual([]);
+  });
+});
+
+
+describe("stageGraph", () => {
+  it("computes levels and ancestors", () => {
+    const g = stageGraph([
+      { id: 1, sourceStageId: null },
+      { id: 2, sourceStageId: 1 }, // Swiss
+      { id: 3, sourceStageId: 2 }, // bracket from Swiss
+      { id: 4, sourceStageId: 1 }, // bracket from pools
+    ]);
+    expect([1, 2, 3, 4].map((id) => g.level.get(id))).toEqual([0, 1, 2, 1]);
+    expect(g.ancestors.get(3)).toEqual([2, 1]);
+  });
+});
+
+describe("placeMatches", () => {
+  const base = { status: "scheduled" as const, stageStart: T0, feeders: [] as number[] };
+  const { ancestors } = stageGraph([
+    { id: 0, sourceStageId: null },
+    { id: 1, sourceStageId: 0 },
+    { id: 2, sourceStageId: 0 },
+  ]);
+  // Two courts; pool play: 2 matches on court 1 (ends 100), 1 on court 2 (ends 50).
+  const pools: PlanItem[] = [
+    { ...base, id: 1, courtId: 1, queueOrder: 0, stageId: 0 },
+    { ...base, id: 2, courtId: 1, queueOrder: 1, stageId: 0 },
+    { ...base, id: 3, courtId: 2, queueOrder: 0, stageId: 0 },
+  ];
+
+  it("starts brackets as soon as pool play ends, spreading across courts", () => {
+    const fresh: PlanItem[] = [
+      { ...base, id: 10, courtId: null, queueOrder: null, stageId: 1 },
+      { ...base, id: 11, courtId: null, queueOrder: null, stageId: 1 },
+    ];
+    const q = placeMatches(pools, fresh, [1, 2], 50, ancestors);
+    expect(q.get(1)).toEqual([1, 2, 10]);
+    expect(q.get(2)).toEqual([3, 11]);
+  });
+
+  it("runs a parallel bracket alongside another bracket instead of after it", () => {
+    // Gold: semis 10, 11 then final 12 (needs both). Silver: one match 20.
+    const gold: PlanItem[] = [
+      { ...base, id: 10, courtId: null, queueOrder: null, stageId: 1 },
+      { ...base, id: 11, courtId: null, queueOrder: null, stageId: 1 },
+      { ...base, id: 12, courtId: null, queueOrder: null, stageId: 1, feeders: [10, 11] },
+    ];
+    const afterGold = placeMatches(pools, gold, [1, 2], 50, ancestors);
+    const existing = [...pools, ...gold].map((it) => {
+      for (const [c, list] of afterGold) if (list.includes(it.id)) return { ...it, courtId: c, queueOrder: list.indexOf(it.id) };
+      return it;
+    });
+    const silver: PlanItem[] = [{ ...base, id: 20, courtId: null, queueOrder: null, stageId: 2 }];
+    const q = placeMatches(existing, silver, [1, 2], 50, ancestors);
+    const est = estimateSchedule(
+      existing.concat(silver).map((it) => {
+        for (const [c, list] of q) if (list.includes(it.id)) return { ...it, courtId: c, queueOrder: list.indexOf(it.id) };
+        return it;
+      }),
+      50,
+      undefined,
+      ancestors,
+    );
+    // Both courts are busy with Gold semis until 150; Silver then plays on court 2 alongside the
+    // Gold final (150–200) instead of waiting for it.
+    expect(est.get(20)!.start).toEqual(at(150));
+    expect(q.get(2)).toContain(20);
   });
 });
