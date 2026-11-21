@@ -21,8 +21,8 @@ describe("parseTeamList", () => {
   it("parses headed CSV in any column order", () => {
     const r = parseTeamList("Seed,Team,Club,Pool\n2,Buzz,GT,A\n1,Jackets,GT,B");
     expect(r.rows).toEqual([
-      { line: 2, name: "Buzz", club: "GT", seed: 2, pool: "A" },
-      { line: 3, name: "Jackets", club: "GT", seed: 1, pool: "B" },
+      { line: 2, name: "Buzz", club: "GT", seed: 2, pool: "A", division: null },
+      { line: 3, name: "Jackets", club: "GT", seed: 1, pool: "B", division: null },
     ]);
   });
 
@@ -39,6 +39,11 @@ describe("parseTeamList", () => {
     expect(r.rows.map((x) => x.name)).toEqual(["A", "B"]);
     expect(r.rows[1]!.seed).toBeNull();
     expect(r.errors.map((e) => e.line)).toEqual([3, 4, 5]);
+  });
+
+  it("reads a division column", () => {
+    const r = parseTeamList("team,division\nA,18 Open\nB,16 Club");
+    expect(r.rows.map((x) => x.division)).toEqual(["18 Open", "16 Club"]);
   });
 
   it("handles Windows line endings", () => {

@@ -10,8 +10,11 @@ import { ordinal } from "@/engine/seeding";
 import { formatTime } from "@/lib/time";
 import type { BracketStageConfig, SwissStageConfig } from "@/engine/types";
 import { CreateBracketForm } from "./CreateBracketForm";
+import { getDivisionContext } from "@/lib/division";
+import { encodeSlot } from "@/lib/slots";
 import {
   createSwissForm,
+  setSlotForm,
   deleteStageForm,
   deleteSwissRoundForm,
   reseedForm,
@@ -26,7 +29,8 @@ export const dynamic = "force-dynamic";
 
 export default async function BracketsPage({ params, searchParams }: { params: Promise<{ tid: string }>; searchParams: FlashParams }) {
   const [{ tid }, sp] = await Promise.all([params, searchParams]);
-  const data = await getBracketsView(Number(tid));
+  const dctx = await getDivisionContext(Number(tid));
+  const data = await getBracketsView(Number(tid), dctx.current?.id);
   if (!data) notFound();
   const { tournament: t, poolStage, views } = data;
   const tz = t.timezone;
@@ -43,6 +47,31 @@ export default async function BracketsPage({ params, searchParams }: { params: P
   // Suggest the next bracket's places: right after the last one fed by the same source.
   const lastTo = Math.max(0, ...brackets.map((b) => (b.stage.config as BracketStageConfig).entry.to));
   const names = ["Gold", "Silver", "Bronze", "Copper"];
+  const swissCount = swiss?.seeds.length ?? 0;
+  /** Places a fixed line can be tied to, for this bracket's source. */
+  const slotOptions = (cfg: BracketStageConfig): { value: string; label: string }[] => {
+    if (cfg.sourceStageId === poolStage?.id) {
+      const maxSize = Math.max(0, ...data.pools.map((p) => p.size));
+      const out: { value: string; label: string }[] = [];
+      for (let place = 1; place <= maxSize; place++) {
+        for (const p of data.pools) {
+          if (p.size >= place) out.push({ value: encodeSlot({ kind: "place", poolId: p.id, place }), label: `${ordinal(place)} ${p.name}` });
+        }
+      }
+      if (t.settings.advanceBestThirds) {
+        for (let place = 2; place <= maxSize; place++) {
+          for (let r = 1; r <= data.pools.length; r++) {
+            out.push({ value: encodeSlot({ kind: "bestOf", place, rank: r }), label: `Best ${ordinal(place)} #${r}` });
+          }
+        }
+      }
+      return out;
+    }
+    return Array.from({ length: swissCount }, (_, i) => ({
+      value: encodeSlot({ kind: "rank", place: i + 1 }),
+      label: `${ordinal(i + 1)} ${swiss?.stage.name ?? "Swiss"}`,
+    }));
+  };
   const suggestion = { name: names[brackets.length] ?? `Bracket ${brackets.length + 1}`, from: lastTo + 1, to: lastTo + 2 };
 
   return (
@@ -57,6 +86,7 @@ export default async function BracketsPage({ params, searchParams }: { params: P
             comes from pool results.
           </p>
           <input type="hidden" name="tid" value={t.id} />
+          {dctx.current && <input type="hidden" name="div" value={dctx.current.id} />}
           <div className="grid grid-cols-2 gap-3">
             <div className="field">
               <label htmlFor="s-rounds">Rounds</label>
@@ -98,7 +128,8 @@ export default async function BracketsPage({ params, searchParams }: { params: P
               <span className="hint">
                 {b.seeds.length} teams · {ordinal(cfg.entry.from)}
                 {cfg.entry.to !== cfg.entry.from ? `–${ordinal(cfg.entry.to)}` : ""} from {sourceName}
-                {cfg.entry.bestOfNext && t.settings.advanceBestThirds ? ` + best ${cfg.entry.bestOfNext}` : ""}
+                {cfg.entry.bestOfNext && t.settings.advanceBestThirds ? ` + best ${cfg.entry.bestOfNext}` : ""} ·{" "}
+                {cfg.seeding === "fixed" ? "fixed slots" : "ranked across pools"}
               </span>
             </div>
 
@@ -148,7 +179,8 @@ export default async function BracketsPage({ params, searchParams }: { params: P
                 <ul className="text-sm">
                   {drift.map((s) => (
                     <li key={s.seed}>
-                      Seed {s.seed}: now {nameOf(b.computed!.seeds[s.seed - 1]!.teamId)} (currently {s.teamId ? nameOf(s.teamId) : "empty"})
+                      Seed {s.seed}: now {b.computed!.seeds[s.seed - 1]!.teamId ? nameOf(b.computed!.seeds[s.seed - 1]!.teamId!) : "empty"}{" "}
+                      (currently {s.teamId ? nameOf(s.teamId) : "empty"})
                     </li>
                   ))}
                 </ul>
@@ -164,7 +196,15 @@ export default async function BracketsPage({ params, searchParams }: { params: P
             <BracketView rounds={rounds} hrefBase={`/admin/t/${t.id}/scores`} label={b.stage.name} />
 
             <details>
-              <summary className="flex min-h-12 cursor-pointer items-center font-semibold text-darkgold">Seeds ({b.seeds.length}) — view or set by hand</summary>
+              <summary className="flex min-h-12 cursor-pointer items-center font-semibold text-darkgold">
+                Seeds ({b.seeds.length}) — view or set by hand
+              </summary>
+              {cfg.seeding === "fixed" && (
+                <p className="hint mt-2">
+                  Each line is tied to a finishing place, so teams can see where they’ll go before pools finish. Change a line’s place
+                  (picking one another line has swaps them), or set a team by hand to override.
+                </p>
+              )}
               {dupes.length > 0 && (
                 <p className="mt-2 text-sm font-medium text-azalea">A team holds more than one seed: {[...new Set(dupes)].map((id) => nameOf(id!)).join(", ")}.</p>
               )}
@@ -194,6 +234,32 @@ export default async function BracketsPage({ params, searchParams }: { params: P
                       </SubmitButton>
                       {s.source === "manual" && <span className="rounded bg-bright-blue px-2 text-xs font-bold text-white">Hand-set</span>}
                     </form>
+                    {cfg.seeding === "fixed" && (
+                      <form action={setSlotForm} className="flex flex-wrap items-center gap-2 pl-10">
+                        <input type="hidden" name="tid" value={t.id} />
+                        <input type="hidden" name="stageId" value={b.stage.id} />
+                        <input type="hidden" name="seed" value={s.seed} />
+                        <input type="hidden" name="anchor" value={`b-${b.stage.id}`} />
+                        <label className="text-xs font-medium" htmlFor={`slot-${b.stage.id}-${s.seed}`}>
+                          Tied to
+                        </label>
+                        <select
+                          id={`slot-${b.stage.id}-${s.seed}`}
+                          name="slot"
+                          defaultValue={s.slot ? encodeSlot(s.slot) : ""}
+                          className="!min-h-10 min-w-0 flex-1 basis-32 text-sm"
+                        >
+                          {slotOptions(cfg).map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        <SubmitButton className="btn-secondary btn-sm" pendingText="…">
+                          Change
+                        </SubmitButton>
+                      </form>
+                    )}
                     {s.note && <p className="text-xs text-navy/70">{s.note}</p>}
                   </li>
                 ))}
@@ -251,6 +317,7 @@ export default async function BracketsPage({ params, searchParams }: { params: P
           poolSizes={data.poolSizes}
           swissTeams={swiss?.seeds.length ?? 0}
           bestOfNextEnabled={t.settings.advanceBestThirds}
+          poolNames={data.pools.map((p) => p.name)}
           suggestion={suggestion}
         />
       )}

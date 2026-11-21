@@ -1,5 +1,7 @@
 // Seed brackets (and the Swiss stage) from pool standings. Pure functions.
 import type { StandingRow } from "./standings";
+import type { BracketSlot } from "./types";
+import { nextPowerOfTwo, seedLineOrder } from "./bracket";
 
 export interface PoolResult {
   poolId: number;
@@ -106,4 +108,117 @@ export function bracketEntrantCount(poolSizes: number[], entry: { from: number; 
   for (let place = entry.from; place <= entry.to; place++) n += poolSizes.filter((s) => s >= place).length;
   if (entry.bestOfNext) n += Math.min(entry.bestOfNext, poolSizes.filter((s) => s >= entry.to + 1).length);
   return n;
+}
+
+// ---------- fixed slots ----------
+
+export interface SlotPool {
+  poolId: number;
+  poolName: string;
+  size: number;
+}
+
+/** "1st Pool A", "Best 3rd #2", "5th Swiss". */
+export function slotLabel(slot: BracketSlot, poolName: (id: number) => string, rankLabel = "Swiss"): string {
+  if (slot.kind === "place") return `${ordinal(slot.place)} ${poolName(slot.poolId)}`;
+  if (slot.kind === "bestOf") return `Best ${ordinal(slot.place)} #${slot.rank}`;
+  return `${ordinal(slot.place)} ${rankLabel}`;
+}
+
+const poolOf = (s: BracketSlot) => (s.kind === "place" ? s.poolId : null);
+
+/**
+ * Swap slots of the same place so no first-round match pairs two teams from the same pool.
+ * Seeds are 1-based positions in `slots`. Best effort: leaves a pairing alone if no swap fixes it.
+ */
+export function avoidSamePoolFirstRound(slots: BracketSlot[]): BracketSlot[] {
+  const out = slots.slice();
+  const n = out.length;
+  if (n < 3) return out;
+  const size = nextPowerOfTwo(n);
+  const order = seedLineOrder(size);
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < size / 2; i++) {
+    const a = order[2 * i]!;
+    const b = order[2 * i + 1]!;
+    if (b <= n) pairs.push([a - 1, b - 1]);
+  }
+  const partner = new Map<number, number>();
+  for (const [a, b] of pairs) {
+    partner.set(a, b);
+    partner.set(b, a);
+  }
+  const clash = (i: number) => {
+    const j = partner.get(i);
+    if (j === undefined) return false;
+    const p = poolOf(out[i]!);
+    return p !== null && p === poolOf(out[j]!);
+  };
+  for (const [, b] of pairs) {
+    if (!clash(b)) continue;
+    const place = out[b]!.kind === "place" ? (out[b] as { place: number }).place : -1;
+    // Try swapping the lower seed with another slot of the same place.
+    for (let k = 0; k < n; k++) {
+      if (k === b || out[k]!.kind !== "place" || (out[k] as { place: number }).place !== place) continue;
+      [out[b], out[k]] = [out[k]!, out[b]!];
+      if (!clash(b) && !clash(k)) break;
+      [out[b], out[k]] = [out[k]!, out[b]!];
+    }
+  }
+  return out;
+}
+
+/**
+ * Fixed slots for a bracket fed by pools, in seed order: every pool's `from`-th place (pool order),
+ * then every pool's next place, … through `to`; then `bestOfNext` "best next-place" slots.
+ * Pools too small for a place contribute nothing for it.
+ */
+export function fixedSlotsFromPools(pools: SlotPool[], entry: { from: number; to: number; bestOfNext?: number }): BracketSlot[] {
+  const slots: BracketSlot[] = [];
+  for (let place = entry.from; place <= entry.to; place++) {
+    for (const p of pools) if (p.size >= place) slots.push({ kind: "place", poolId: p.poolId, place });
+  }
+  const next = entry.to + 1;
+  const eligible = pools.filter((p) => p.size >= next).length;
+  for (let r = 1; r <= Math.min(entry.bestOfNext ?? 0, eligible); r++) slots.push({ kind: "bestOf", place: next, rank: r });
+  return avoidSamePoolFirstRound(slots);
+}
+
+/** Fixed slots for a bracket fed by a single ranking (Swiss): places from..to. */
+export function fixedSlotsFromRanking(count: number, entry: { from: number; to: number }): BracketSlot[] {
+  const last = Math.min(entry.to, count);
+  const out: BracketSlot[] = [];
+  for (let place = entry.from; place <= last; place++) out.push({ kind: "rank", place });
+  return out;
+}
+
+/** Who currently fills each fixed slot (null when that place doesn't exist yet). */
+export function resolveSlots(
+  slots: BracketSlot[],
+  pools: PoolResult[],
+  ranking: StandingRow[] | null = null,
+  rankLabel = "Swiss",
+): { teamId: number | null; label: string; note: string }[] {
+  const poolName = (id: number) => pools.find((p) => p.poolId === id)?.poolName ?? "?";
+  const bestOfCache = new Map<number, { teamId: number; note: string }[]>();
+  const bestOf = (place: number) => {
+    if (!bestOfCache.has(place)) {
+      const ranked = seedFromPools(pools, { from: place, to: place });
+      bestOfCache.set(place, ranked.map((s) => ({ teamId: s.teamId, note: s.note })));
+    }
+    return bestOfCache.get(place)!;
+  };
+  return slots.map((slot) => {
+    const label = slotLabel(slot, poolName, rankLabel);
+    if (slot.kind === "place") {
+      const row = pools.find((p) => p.poolId === slot.poolId)?.rows[slot.place - 1];
+      return { teamId: row?.teamId ?? null, label, note: row ? `${label} (${describe(row)})` : `${label} — not decided` };
+    }
+    if (slot.kind === "bestOf") {
+      const hit = bestOf(slot.place)[slot.rank - 1];
+      return { teamId: hit?.teamId ?? null, label, note: hit ? `${label}: ${hit.note}` : `${label} — not decided` };
+    }
+    const row = ranking?.[slot.place - 1];
+    return { teamId: row?.teamId ?? null, label, note: row ? `${label} (${describe(row)})` : `${label} — not decided` };
+  });
 }

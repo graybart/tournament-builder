@@ -230,6 +230,16 @@ describe("placeMatches", () => {
     { ...base, id: 3, courtId: 2, queueOrder: 0, stageId: 0 },
   ];
 
+  it("only uses the allowed courts (a division's own courts)", () => {
+    const fresh: PlanItem[] = [
+      { ...base, id: 10, courtId: null, queueOrder: null, stageId: 1 },
+      { ...base, id: 11, courtId: null, queueOrder: null, stageId: 1 },
+    ];
+    const q = placeMatches(pools, fresh, [1, 2], 50, ancestors, [1]);
+    expect(q.get(1)).toEqual([1, 2, 10, 11]);
+    expect(q.get(2)).toEqual([3]);
+  });
+
   it("starts brackets as soon as pool play ends, spreading across courts", () => {
     const fresh: PlanItem[] = [
       { ...base, id: 10, courtId: null, queueOrder: null, stageId: 1 },

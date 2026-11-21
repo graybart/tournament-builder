@@ -4,7 +4,9 @@ import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { TiebreakerEditor } from "@/components/TiebreakerEditor";
 import { deleteTournament } from "../../../actions";
-import { updateCourts, updatePoolStage, updateTournament } from "./actions";
+import { addDivision, removeDivision, updateCourts, updateDivision, updatePoolStage, updateTournament } from "./actions";
+import { CourtsEditor } from "@/components/CourtsEditor";
+import { divisionCode, getDivisionContext } from "@/lib/division";
 import type { PoolStageConfig } from "@/engine/types";
 
 export default async function SettingsPage({
@@ -15,9 +17,12 @@ export default async function SettingsPage({
   searchParams: FlashParams;
 }) {
   const [{ tid }, sp] = await Promise.all([params, searchParams]);
-  const setup = await getTournamentSetup(Number(tid));
+  const dctx = await getDivisionContext(Number(tid));
+  const setup = await getTournamentSetup(Number(tid), dctx.current?.id);
   if (!setup) notFound();
-  const { tournament: t, poolStage, courts } = setup;
+  const { tournament: t, poolStage, courts, division } = setup;
+  const multi = dctx.multi;
+  const teamCount = (divId: number) => setup.teams.filter((x) => x.divisionId === divId).length;
   const s = t.settings;
   const poolConfig = poolStage?.config as PoolStageConfig | undefined;
 
@@ -69,6 +74,13 @@ export default async function SettingsPage({
             <span className="hint block">Compared by set ratio, then point ratio, so uneven pools stay fair.</span>
           </span>
         </label>
+        <label className="flex min-h-12 items-center gap-3">
+          <input type="checkbox" name="multiDivision" defaultChecked={!!s.multiDivision} className="size-5" />
+          <span>
+            Several divisions in this tournament
+            <span className="hint block">Adds a division picker here and on the public site. Leave off for a single division.</span>
+          </span>
+        </label>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="field">
             <label htmlFor="defaultMatchMinutes">Estimated minutes per match</label>
@@ -81,13 +93,112 @@ export default async function SettingsPage({
             <span className="hint">Public pages warn when they haven’t refreshed for this long.</span>
           </div>
         </div>
+        <div className="field">
+          <label htmlFor="about">About this event (public “About Event” page)</label>
+          <textarea id="about" name="about" rows={6} defaultValue={t.about} placeholder={"Location, contacts, rules, parking…\nLinks like https://example.com become clickable."} />
+        </div>
+        <div className="field">
+          <label htmlFor="logoUrl">Logo image link (optional)</label>
+          <input id="logoUrl" name="logoUrl" type="url" inputMode="url" placeholder="https://…/logo.png" defaultValue={t.logoUrl} />
+        </div>
         <SubmitButton>Save event settings</SubmitButton>
       </form>
 
+      {multi && (
+        <section className="card flex flex-col gap-4" aria-labelledby="divs-h">
+          <h2 id="divs-h" className="text-lg font-semibold">
+            Divisions
+          </h2>
+          <p className="hint">
+            The short code shows on chips and match labels (e.g. “18 O”). Usual courts are pre-checked when you generate that
+            division’s schedule.
+          </p>
+          <ul className="flex flex-col gap-3">
+            {dctx.divisions.map((d) => (
+              <li key={d.id} className="rounded-md border border-navy/15 p-3">
+                <form action={updateDivision} className="flex flex-col gap-3">
+                  <input type="hidden" name="tid" value={t.id} />
+                  <input type="hidden" name="id" value={d.id} />
+                  <div className="grid grid-cols-[1fr_7rem] gap-2">
+                    <div className="field">
+                      <label className="text-sm" htmlFor={`dn-${d.id}`}>
+                        Name
+                      </label>
+                      <input id={`dn-${d.id}`} name="name" defaultValue={d.name} required />
+                    </div>
+                    <div className="field">
+                      <label className="text-sm" htmlFor={`dc-${d.id}`}>
+                        Code
+                      </label>
+                      <input id={`dc-${d.id}`} name="code" defaultValue={d.code} maxLength={12} placeholder={d.name.slice(0, 6)} />
+                    </div>
+                  </div>
+                  <fieldset>
+                    <legend className="text-sm font-medium">Usual courts</legend>
+                    <div className="mt-1 flex flex-wrap gap-x-4">
+                      {courts.map((c) => (
+                        <label key={c.id} className="flex min-h-10 items-center gap-2 text-sm">
+                          <input type="checkbox" name="courtIds" value={c.id} defaultChecked={d.courtIds.includes(c.id)} className="size-5" />
+                          {c.name}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SubmitButton className="btn-secondary btn-sm" pendingText="…">
+                      Save {divisionCode(d)}
+                    </SubmitButton>
+                    <span className="hint">{teamCount(d.id)} teams</span>
+                  </div>
+                </form>
+                <form action={removeDivision} className="mt-2">
+                  <input type="hidden" name="tid" value={t.id} />
+                  <input type="hidden" name="id" value={d.id} />
+                  <SubmitButton
+                    className="btn-danger btn-sm"
+                    pendingText="…"
+                    disabled={teamCount(d.id) > 0 || dctx.divisions.length === 1}
+                    confirm={`Delete ${d.name}?`}
+                  >
+                    Delete division
+                  </SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+          <form action={addDivision} className="flex flex-col gap-3 rounded-md border-2 border-dashed border-navy/25 p-3">
+            <h3 className="font-semibold">Add a division</h3>
+            <input type="hidden" name="tid" value={t.id} />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_7rem_7rem]">
+              <div className="field">
+                <label className="text-sm" htmlFor="nd-name">
+                  Name
+                </label>
+                <input id="nd-name" name="name" required placeholder="16 Club" />
+              </div>
+              <div className="field">
+                <label className="text-sm" htmlFor="nd-code">
+                  Code
+                </label>
+                <input id="nd-code" name="code" maxLength={12} placeholder="16 C" />
+              </div>
+              <div className="field">
+                <label className="text-sm" htmlFor="nd-pools">
+                  Pools
+                </label>
+                <input id="nd-pools" name="poolCount" type="number" min={0} max={64} defaultValue={2} inputMode="numeric" />
+              </div>
+            </div>
+            <SubmitButton className="btn-secondary">Add division</SubmitButton>
+          </form>
+        </section>
+      )}
+
       {poolStage && poolConfig && (
         <form action={updatePoolStage} className="card flex flex-col gap-4">
-          <h2 className="text-lg font-semibold">Pool play format</h2>
+          <h2 className="text-lg font-semibold">Pool play format{multi && division ? ` — ${division.name}` : ""}</h2>
           <input type="hidden" name="tid" value={t.id} />
+          {division && <input type="hidden" name="div" value={division.id} />}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="field">
               <label htmlFor="mode">Match type</label>
@@ -126,14 +237,7 @@ export default async function SettingsPage({
         </form>
       )}
 
-      <form action={updateCourts} className="card flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Courts</h2>
-        <input type="hidden" name="tid" value={t.id} />
-        <label htmlFor="courts">One court per line, in display order</label>
-        <textarea id="courts" name="courts" rows={Math.max(4, courts.length + 1)} defaultValue={courts.map((c) => c.name).join("\n")} />
-        <span className="hint">Removing a line removes that court; its matches become unassigned.</span>
-        <SubmitButton>Save courts</SubmitButton>
-      </form>
+      <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name, streamUrl: c.streamUrl }))} action={updateCourts} />
 
       <form action={deleteTournament} className="card flex flex-col gap-3 border-azalea/40">
         <h2 className="text-lg font-semibold text-azalea">Delete tournament</h2>

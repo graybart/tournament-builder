@@ -316,8 +316,11 @@ export function placeMatches(
   courtIds: number[],
   minutesPerMatch: number,
   ancestors: Map<number, number[]>,
+  /** Courts new matches may go on (e.g. the division's usual courts). Default: all of `courtIds`. */
+  allowed?: number[],
 ): Map<number, number[]> {
   const queues = new Map<number, number[]>(courtIds.map((c) => [c, []]));
+  const candidates = allowed?.filter((c) => queues.has(c)).length ? allowed.filter((c) => queues.has(c)) : courtIds;
   const all = new Map<number, PlanItem>();
   for (const it of existing
     .filter((x) => x.courtId !== null && queues.has(x.courtId))
@@ -343,7 +346,7 @@ export function placeMatches(
     const ready = est.get(f.id)?.start.getTime() ?? 0; // unplaced → estimated from constraints only
     // Earliest start wins; on a tie, prefer the spot that delays the fewest minutes of later matches.
     let best: { court: number; idx: number; start: number; push: number } | null = null;
-    for (const c of courtIds) {
+    for (const c of candidates) {
       const q = queues.get(c)!;
       let idx = 0;
       while (idx < q.length && (est.get(q[idx]!)?.start.getTime() ?? 0) <= ready) idx++;

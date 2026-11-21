@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getPoolStageData } from "@/db/queries";
+import { getDivisionContext } from "@/lib/division";
 import { poolStandings } from "@/lib/poolStandings";
 import { StandingsTable } from "@/components/StandingsTable";
 import { TIEBREAKER_LABELS, defaultTiebreakers, type PoolStageConfig } from "@/engine/types";
@@ -9,7 +10,9 @@ import { OverrideEditor } from "./OverrideEditor";
 export const dynamic = "force-dynamic";
 
 export default async function StandingsPage({ params }: { params: Promise<{ tid: string }> }) {
-  const data = await getPoolStageData(Number((await params).tid));
+  const tid = Number((await params).tid);
+  const dctx = await getDivisionContext(tid);
+  const data = await getPoolStageData(tid, dctx.current?.id);
   if (!data) notFound();
   const { tournament: t, stage } = data;
   if (!stage) return <p className="card">No pool stage.</p>;

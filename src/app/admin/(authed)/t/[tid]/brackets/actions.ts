@@ -5,7 +5,10 @@ import { revalidatePath } from "next/cache";
 import { db, type Tx } from "@/db/client";
 import { bump } from "@/db/mutate";
 import { ScheduleError } from "@/db/schedule";
+import { decodeSlot } from "@/lib/slots";
+import { divisionFromForm } from "@/lib/division";
 import {
+  setSlot,
   createBracketStage,
   createSwissStage,
   deleteLastSwissRound,
@@ -61,6 +64,7 @@ export async function createBracketForm(formData: FormData) {
       entry: { from, to, bestOfNext: clamp(intOr(formData.get("bestOfNext"), 0), 0, 64) || undefined },
       thirdPlace: formData.get("thirdPlace") === "on",
       format: FORMATS[str(formData.get("format"))] ?? DEFAULT_BEST_OF_3,
+      seeding: str(formData.get("seeding")) === "ranked" ? "ranked" : "fixed",
     });
     return `Created ${res.stage.name}: ${res.entrants} teams, ${res.matchCount} matches placed on courts.`;
   });
@@ -79,6 +83,16 @@ export async function setSeedForm(formData: FormData) {
     const team = intOr(formData.get("teamId"), 0);
     await setSeed(tx, tid, intOr(formData.get("stageId"), 0), intOr(formData.get("seed"), 0), team || null);
     return `Seed ${intOr(formData.get("seed"), 0)} set by hand.`;
+  });
+}
+
+export async function setSlotForm(formData: FormData) {
+  await run(formData, async (tx, tid) => {
+    const slot = decodeSlot(str(formData.get("slot")));
+    if (!slot) throw new ScheduleError("Pick a place.");
+    const seed = intOr(formData.get("seed"), 0);
+    const swapped = await setSlot(tx, tid, intOr(formData.get("stageId"), 0), seed, slot);
+    return swapped ? `Seed ${seed} and seed ${swapped} swapped places.` : `Seed ${seed} updated.`;
   });
 }
 
@@ -107,7 +121,10 @@ export async function unpinForm(formData: FormData) {
 
 export async function createSwissForm(formData: FormData) {
   await run(formData, async (tx, tid) => {
+    const div = await divisionFromForm(formData, tid);
+    if (!div) throw new ScheduleError("No division.");
     const s = await createSwissStage(tx, tid, {
+      divisionId: div.id,
       rounds: clamp(intOr(formData.get("rounds"), 3), 1, 10),
       format: FORMATS[str(formData.get("format"))] ?? FORMATS.two25!,
     });

@@ -27,10 +27,13 @@ export interface SnapMatch {
   /** When a finalized score was last corrected. */
   changedAt: string | null;
   review: boolean;
+  /** Match-specific stream link (overrides the court's). */
+  stream: string | null;
 }
 
 export interface SnapStage {
   id: number;
+  divisionId: number;
   type: "pool" | "swiss" | "bracket";
   name: string;
   order: number;
@@ -69,9 +72,13 @@ export interface Snapshot {
     timezone: string;
     staleAfterMinutes: number;
     minutesPerMatch: number;
+    multiDivision: boolean;
+    about: string;
+    logoUrl: string;
   };
-  courts: { id: number; name: string }[];
-  teams: { id: number; name: string; club: string }[];
+  divisions: { id: number; name: string; code: string; courtIds: number[] }[];
+  courts: { id: number; name: string; stream: string | null }[];
+  teams: { id: number; name: string; club: string; divisionId: number }[];
   stages: SnapStage[];
   pools: SnapPool[];
   matches: SnapMatch[];

@@ -4,7 +4,17 @@ import { parseTeamList } from "@/engine/csv";
 import { SubmitButton } from "@/components/SubmitButton";
 import { importTeams } from "../actions";
 
-export function ImportTeams({ tid, locked }: { tid: number; locked: boolean }) {
+export function ImportTeams({
+  tid,
+  locked,
+  division,
+  multi,
+}: {
+  tid: number;
+  locked: boolean;
+  division: { id: number; name: string } | null;
+  multi: boolean;
+}) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"append" | "replace">("append");
   const parsed = useMemo(() => parseTeamList(text), [text]);
@@ -13,9 +23,22 @@ export function ImportTeams({ tid, locked }: { tid: number; locked: boolean }) {
     <form action={importTeams} className="card flex flex-col gap-3">
       <h2 className="text-lg font-semibold">Import teams (CSV paste)</h2>
       <input type="hidden" name="tid" value={tid} />
+      {division && <input type="hidden" name="div" value={division.id} />}
       <p className="hint">
         Paste from a spreadsheet or CSV. With a header row, columns can be <code>name</code>, <code>club</code>,{" "}
-        <code>seed</code>, <code>pool</code> in any order. Without one, the order is name, club, seed, pool.
+        <code>seed</code>, <code>pool</code>
+        {multi ? (
+          <>
+            , <code>division</code>
+          </>
+        ) : null}{" "}
+        in any order. Without one, the order is name, club, seed, pool.
+        {multi && division && (
+          <>
+            {" "}
+            Rows without a division go to <strong>{division.name}</strong>.
+          </>
+        )}
       </p>
       <textarea
         name="csv"
@@ -39,7 +62,8 @@ export function ImportTeams({ tid, locked }: { tid: number; locked: boolean }) {
       </fieldset>
       {mode === "replace" && (
         <p className="text-sm font-medium text-azalea">
-          Deletes every current team. With no pool column, the new teams are snake-distributed into the existing pools by seed.
+          Deletes every current team{multi && division ? ` in ${division.name}` : ""}. With no pool column, the new teams are
+          snake-distributed into the existing pools by seed.
         </p>
       )}
       <div id="import-preview" aria-live="polite">
@@ -57,6 +81,7 @@ export function ImportTeams({ tid, locked }: { tid: number; locked: boolean }) {
                       <th className="px-2 py-1">Club</th>
                       <th className="px-2 py-1">Seed</th>
                       <th className="px-2 py-1">Pool</th>
+                      {multi && <th className="px-2 py-1">Division</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -66,6 +91,7 @@ export function ImportTeams({ tid, locked }: { tid: number; locked: boolean }) {
                         <td className="px-2 py-1">{r.club}</td>
                         <td className="px-2 py-1">{r.seed ?? ""}</td>
                         <td className="px-2 py-1">{r.pool ?? ""}</td>
+                        {multi && <td className="px-2 py-1">{r.division ?? division?.name ?? ""}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -91,7 +117,7 @@ export function ImportTeams({ tid, locked }: { tid: number; locked: boolean }) {
         className={mode === "replace" ? "btn-danger" : "btn-primary"}
         confirm={mode === "replace" ? "Replace ALL teams? This can't be undone." : undefined}
       >
-        {mode === "replace" ? "Replace all teams" : "Add teams"}
+        {mode === "replace" ? (multi && division ? `Replace ${division.name} teams` : "Replace all teams") : "Add teams"}
       </SubmitButton>
     </form>
   );

@@ -7,6 +7,8 @@ export interface ParsedTeamRow {
   club: string;
   seed: number | null;
   pool: string | null;
+  /** Division name or code (only from a headed paste). */
+  division: string | null;
 }
 
 export interface ParseResult {
@@ -23,6 +25,8 @@ const HEADER_ALIASES: Record<string, keyof Omit<ParsedTeamRow, "line">> = {
   seed: "seed",
   rank: "seed",
   pool: "pool",
+  division: "division",
+  div: "division",
 };
 
 /** Split one line on commas or tabs, honoring double-quoted fields. */
@@ -85,7 +89,7 @@ export function parseTeamList(input: string): ParseResult {
   const seenNames = new Map<string, number>();
   for (const { text, line } of body) {
     const cells = splitLine(text, delim);
-    const row: ParsedTeamRow = { line, name: "", club: "", seed: null, pool: null };
+    const row: ParsedTeamRow = { line, name: "", club: "", seed: null, pool: null, division: null };
     cells.forEach((cell, i) => {
       const col = columns[i];
       if (!col || cell === "") return;
@@ -95,6 +99,8 @@ export function parseTeamList(input: string): ParseResult {
         else errors.push({ line, message: `Seed "${cell}" isn't a positive whole number; ignored.` });
       } else if (col === "pool") {
         row.pool = cell;
+      } else if (col === "division") {
+        row.division = cell;
       } else {
         row[col] = cell;
       }

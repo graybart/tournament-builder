@@ -70,6 +70,8 @@ export interface TournamentSettings {
   defaultMatchMinutes: number;
   /** Minutes after which public pages show a stale-data warning. */
   staleAfterMinutes: number;
+  /** Several divisions (e.g. 18 Open, 16 Club). Off: one division and no division picker anywhere. */
+  multiDivision?: boolean;
 }
 
 export const DEFAULT_SETTINGS: TournamentSettings = {
@@ -106,7 +108,19 @@ export interface BracketStageConfig {
   entry: { from: number; to: number; bestOfNext?: number };
   /** Stage whose standings seed this bracket (pool or Swiss). */
   sourceStageId: number;
+  /**
+   * fixed: every bracket line is tied to a finishing place ("1st Pool A"), so teams know their
+   * next match before pool play ends (like AES/Otto). ranked: places are filled by ranking teams
+   * across pools when standings are known. Older brackets without this field are "ranked".
+   */
+  seeding?: "fixed" | "ranked";
 }
+
+/** What a fixed bracket line is tied to. */
+export type BracketSlot =
+  | { kind: "place"; poolId: number; place: number } // e.g. 1st in Pool A
+  | { kind: "bestOf"; place: number; rank: number } // e.g. the 2nd-best 3rd-place team across pools
+  | { kind: "rank"; place: number }; // e.g. 5th in the Swiss standings
 
 export type StageConfig = PoolStageConfig | SwissStageConfig | BracketStageConfig;
 

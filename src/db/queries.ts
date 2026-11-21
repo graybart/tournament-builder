@@ -18,8 +18,11 @@ export async function getActiveTournament() {
   return t ?? null;
 }
 
-/** Everything the admin team/pool screens need for one tournament. */
-export async function getTournamentSetup(tournamentId: number) {
+/**
+ * Everything the admin team/pool screens need. Pools and the pool stage are for `divisionId`
+ * (default: first division); teams are all teams, each with its division and pool.
+ */
+export async function getTournamentSetup(tournamentId: number, divisionId?: number | null) {
   const tournament = await getTournament(tournamentId);
   if (!tournament) return null;
 
@@ -33,7 +36,8 @@ export async function getTournamentSetup(tournamentId: number) {
   const stageRows = divisionIds.length
     ? await db.select().from(stages).where(inArray(stages.divisionId, divisionIds)).orderBy(asc(stages.sortOrder))
     : [];
-  const poolStage = stageRows.find((s) => s.type === "pool") ?? null;
+  const division = divisionRows.find((d) => d.id === divisionId) ?? divisionRows[0] ?? null;
+  const poolStage = stageRows.find((s) => s.type === "pool" && s.divisionId === division?.id) ?? null;
 
   const poolRows = poolStage
     ? await db.select().from(pools).where(eq(pools.stageId, poolStage.id)).orderBy(asc(pools.sortOrder), asc(pools.id))
@@ -45,6 +49,26 @@ export async function getTournamentSetup(tournamentId: number) {
         .where(inArray(poolTeams.poolId, poolRows.map((p) => p.id)))
         .orderBy(asc(poolTeams.position))
     : [];
+  // Pool of every team in any division (for the Teams tab).
+  const allPoolStageIds = stageRows.filter((s) => s.type === "pool").map((s) => s.id);
+  const allPools = allPoolStageIds.length
+    ? await db.select().from(pools).where(inArray(pools.stageId, allPoolStageIds))
+    : [];
+  const allMembership = allPools.length
+    ? await db.select().from(poolTeams).where(inArray(poolTeams.poolId, allPools.map((p) => p.id)))
+    : [];
+  const poolNameById = new Map(allPools.map((p) => [p.id, p.name]));
+  const anyPoolOfTeam = new Map(allMembership.map((m) => [m.teamId, m.poolId]));
+  const scheduledStageIds = allPoolStageIds.length
+    ? (
+        await db
+          .select({ id: matches.stageId })
+          .from(matches)
+          .where(inArray(matches.stageId, allPoolStageIds))
+          .groupBy(matches.stageId)
+      ).map((r) => r.id)
+    : [];
+  const lockedDivisionIds = stageRows.filter((s) => scheduledStageIds.includes(s.id)).map((s) => s.divisionId);
   const poolMatchCount = poolStage
     ? (await db.select({ n: sql<number>`count(*)::int` }).from(matches).where(eq(matches.stageId, poolStage.id)))[0]!.n
     : 0;
@@ -58,15 +82,20 @@ export async function getTournamentSetup(tournamentId: number) {
 
   return {
     tournament,
-    division: divisionRows[0] ?? null,
+    division,
     divisions: divisionRows,
     courts: courtRows,
-    teams: teamRows.map((t) => ({ ...t, poolId: poolOfTeam.get(t.id) ?? null })),
+    teams: teamRows.map((t) => {
+      const pid = anyPoolOfTeam.get(t.id) ?? null;
+      return { ...t, poolId: pid, poolName: pid ? (poolNameById.get(pid) ?? null) : null };
+    }),
     stages: stageRows,
     poolStage,
     pools: poolsWithTeams,
-    unassigned: teamRows.filter((t) => !poolOfTeam.has(t.id)),
+    unassigned: teamRows.filter((t) => t.divisionId === division?.id && !poolOfTeam.has(t.id)),
     poolMatchCount,
+    /** Divisions whose pool schedule exists (their pool membership is locked). */
+    lockedDivisionIds,
   };
 }
 
@@ -107,16 +136,16 @@ export async function getScheduleView(tournamentId: number) {
 
 export type ScheduleView = NonNullable<Awaited<ReturnType<typeof getScheduleView>>>;
 
-/** Pool stage + pools + membership + matches, for standings. */
-export async function getPoolStageData(tournamentId: number) {
+/** A division's pool stage + pools + membership + matches, for standings. */
+export async function getPoolStageData(tournamentId: number, divisionId?: number | null) {
   const tournament = await getTournament(tournamentId);
   if (!tournament) return null;
   const [row] = await db
     .select({ stage: stages })
     .from(stages)
     .innerJoin(divisions, eq(divisions.id, stages.divisionId))
-    .where(and(eq(divisions.tournamentId, tournamentId), eq(stages.type, "pool")))
-    .orderBy(asc(stages.sortOrder))
+    .where(and(eq(divisions.tournamentId, tournamentId), eq(stages.type, "pool"), divisionId ? eq(divisions.id, divisionId) : undefined))
+    .orderBy(asc(divisions.sortOrder), asc(stages.sortOrder))
     .limit(1);
   const stage = row?.stage ?? null;
   const teamRows = await db.select().from(teams).where(eq(teams.tournamentId, tournamentId));
@@ -158,27 +187,29 @@ export async function getAuditLog(tournamentId: number, matchId?: number) {
     .limit(500);
 }
 
-/** Brackets tab: every non-pool stage with its matches, seeds, and what standings say now. */
-export async function getBracketsView(tournamentId: number) {
+/** Brackets tab: a division's non-pool stages with matches, seeds, and what standings say now. */
+export async function getBracketsView(tournamentId: number, divisionId?: number | null) {
   return db.transaction(async (tx) => {
     const tournament = (await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId)))[0];
     if (!tournament) return null;
-    const allStages = await stagesOf(tx, tournamentId);
+    const everyStage = await stagesOf(tx, tournamentId);
+    const divId = divisionId ?? everyStage[0]?.divisionId ?? null;
+    const allStages = everyStage.filter((s) => s.divisionId === divId);
     const [teamRows, courtRows] = await Promise.all([
       tx.select().from(teams).where(eq(teams.tournamentId, tournamentId)).orderBy(asc(teams.name)),
       tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder)),
     ]);
     const poolStage = allStages.find((s) => s.type === "pool") ?? null;
-    const poolSizes = poolStage
-      ? (
-          await tx
-            .select({ n: sql<number>`count(${poolTeams.teamId})::int` })
-            .from(pools)
-            .leftJoin(poolTeams, eq(poolTeams.poolId, pools.id))
-            .where(eq(pools.stageId, poolStage.id))
-            .groupBy(pools.id)
-        ).map((r) => r.n)
+    const poolRows = poolStage
+      ? await tx
+          .select({ id: pools.id, name: pools.name, n: sql<number>`count(${poolTeams.teamId})::int` })
+          .from(pools)
+          .leftJoin(poolTeams, eq(poolTeams.poolId, pools.id))
+          .where(eq(pools.stageId, poolStage.id))
+          .groupBy(pools.id, pools.name, pools.sortOrder)
+          .orderBy(asc(pools.sortOrder), asc(pools.id))
       : [];
+    const poolSizes = poolRows.map((r) => r.n);
     const out = [];
     for (const s of allStages.filter((x) => x.type !== "pool")) {
       const [ms, seeds] = await Promise.all([
@@ -189,6 +220,15 @@ export async function getBracketsView(tournamentId: number) {
       const swissRows = s.type === "swiss" ? await swissStandings(tx, tournamentId, s) : null;
       out.push({ stage: s, matches: ms, seeds, computed, swissRows });
     }
-    return { tournament, stages: allStages, poolStage, poolSizes, teams: teamRows, courts: courtRows, views: out };
+    return {
+      tournament,
+      stages: allStages,
+      poolStage,
+      poolSizes,
+      pools: poolRows.map((p) => ({ id: p.id, name: p.name, size: p.n })),
+      teams: teamRows.filter((t) => t.divisionId === divId),
+      courts: courtRows,
+      views: out,
+    };
   });
 }

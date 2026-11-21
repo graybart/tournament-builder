@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTournamentSetup } from "@/db/queries";
+import { getDivisionContext } from "@/lib/division";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { roundRobinMatchCount } from "@/engine/pools";
@@ -13,7 +14,8 @@ export default async function PoolsPage({
   searchParams: FlashParams;
 }) {
   const [{ tid }, sp] = await Promise.all([params, searchParams]);
-  const setup = await getTournamentSetup(Number(tid));
+  const dctx = await getDivisionContext(Number(tid));
+  const setup = await getTournamentSetup(Number(tid), dctx.current?.id);
   if (!setup) notFound();
   const { tournament: t, pools, unassigned, poolMatchCount } = setup;
   const locked = poolMatchCount > 0;
@@ -23,6 +25,7 @@ export default async function PoolsPage({
   const MoveForm = ({ teamId, currentPoolId }: { teamId: number; currentPoolId: number | null }) => (
     <form action={moveTeam} className="flex gap-2">
       <input type="hidden" name="tid" value={t.id} />
+      {setup.division && <input type="hidden" name="div" value={setup.division.id} />}
       <input type="hidden" name="teamId" value={teamId} />
       <label className="sr-only" htmlFor={`move-${teamId}`}>
         Move to
@@ -58,6 +61,7 @@ export default async function PoolsPage({
       <div className="flex flex-wrap gap-3">
         <form action={redistributeTeams}>
           <input type="hidden" name="tid" value={t.id} />
+      {setup.division && <input type="hidden" name="div" value={setup.division.id} />}
           <SubmitButton
             className="btn-secondary"
             pendingText="Re-distributing…"
@@ -69,6 +73,7 @@ export default async function PoolsPage({
         </form>
         <form action={addPool}>
           <input type="hidden" name="tid" value={t.id} />
+      {setup.division && <input type="hidden" name="div" value={setup.division.id} />}
           <SubmitButton className="btn-secondary" pendingText="Adding…">
             + Add pool
           </SubmitButton>
@@ -105,6 +110,7 @@ export default async function PoolsPage({
               <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium text-darkgold">Rename or delete</summary>
               <form action={renamePool} className="mt-2 flex gap-2">
                 <input type="hidden" name="tid" value={t.id} />
+      {setup.division && <input type="hidden" name="div" value={setup.division.id} />}
                 <input type="hidden" name="poolId" value={p.id} />
                 <label className="sr-only" htmlFor={`rename-${p.id}`}>
                   Pool name
@@ -116,6 +122,7 @@ export default async function PoolsPage({
               </form>
               <form action={deletePool} className="mt-2">
                 <input type="hidden" name="tid" value={t.id} />
+      {setup.division && <input type="hidden" name="div" value={setup.division.id} />}
                 <input type="hidden" name="poolId" value={p.id} />
                 <SubmitButton className="btn-danger btn-sm" pendingText="…" disabled={p.teams.length > 0} confirm={`Delete ${p.name}?`}>
                   Delete pool

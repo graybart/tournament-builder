@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getScheduleView } from "@/db/queries";
+import { divisionCode, getDivisionContext } from "@/lib/division";
 import { formatSets } from "@/engine/score";
 import { formatTime } from "@/lib/time";
 import { ScoresList, type ListMatch } from "./ScoresList";
@@ -7,14 +8,21 @@ import { ScoresList, type ListMatch } from "./ScoresList";
 export const dynamic = "force-dynamic";
 
 export default async function ScoresPage({ params }: { params: Promise<{ tid: string }> }) {
-  const view = await getScheduleView(Number((await params).tid));
+  const tid = Number((await params).tid);
+  const [view, dctx] = await Promise.all([getScheduleView(tid), getDivisionContext(tid)]);
   if (!view) notFound();
   const { tournament: t, courts, teams, pools, stages, matches } = view;
   const name = new Map(teams.map((x) => [x.id, x.name]));
   const courtName = new Map(courts.map((c) => [c.id, c.name]));
   const courtOrder = new Map(courts.map((c, i) => [c.id, i]));
+  const stageOf = new Map(stages.map((s) => [s.id, s]));
+  const prefix = (stageId: number) => {
+    if (!dctx.multi) return "";
+    const d = dctx.divisions.find((x) => x.id === stageOf.get(stageId)?.divisionId);
+    return d ? `${divisionCode(d)} · ` : "";
+  };
   const label = (m: (typeof matches)[number]) =>
-    m.poolId ? (pools.find((p) => p.id === m.poolId)?.name ?? "") : (stages.find((s) => s.id === m.stageId)?.name ?? "");
+    prefix(m.stageId) + (m.poolId ? (pools.find((p) => p.id === m.poolId)?.name ?? "") : (stageOf.get(m.stageId)?.name ?? ""));
 
   const list: ListMatch[] = matches
     .slice()

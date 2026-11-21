@@ -13,7 +13,9 @@ export function CreateBracketForm({
   swissTeams,
   bestOfNextEnabled,
   suggestion,
+  poolNames,
 }: {
+  poolNames: string[];
   tid: number;
   sources: { id: number; name: string; type: "pool" | "swiss" }[];
   poolSizes: number[];
@@ -25,6 +27,7 @@ export function CreateBracketForm({
   const [from, setFrom] = useState(suggestion.from);
   const [to, setTo] = useState(suggestion.to);
   const [bestOfNext, setBestOfNext] = useState(0);
+  const [seeding, setSeeding] = useState<"fixed" | "ranked">("fixed");
   const source = sources.find((s) => s.id === sourceId);
   const fromPools = source?.type === "pool";
   const n = fromPools
@@ -81,6 +84,26 @@ export function CreateBracketForm({
           Third-place match
         </label>
       </div>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 font-medium">Seeding</legend>
+        <label className="flex min-h-12 items-center gap-3">
+          <input type="radio" name="seeding" value="fixed" checked={seeding === "fixed"} onChange={() => setSeeding("fixed")} className="size-5" />
+          <span>
+            Fixed slots
+            <span className="hint block">
+              Each line is tied to a place ({fromPools ? `1st ${poolNames[0] ?? "Pool A"} → a set match` : "1st, 2nd…"}), so teams see their next
+              match before pools finish. Same-pool teams don’t meet in round 1.
+            </span>
+          </span>
+        </label>
+        <label className="flex min-h-12 items-center gap-3">
+          <input type="radio" name="seeding" value="ranked" checked={seeding === "ranked"} onChange={() => setSeeding("ranked")} className="size-5" />
+          <span>
+            Ranked across pools
+            <span className="hint block">Same-place teams are ordered by match %, set % and point ratio once standings are in.</span>
+          </span>
+        </label>
+      </fieldset>
       <p className="rounded-md bg-diploma px-3 py-2" aria-live="polite">
         {n >= 2 ? (
           <>

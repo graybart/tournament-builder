@@ -4,6 +4,7 @@ import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { addTeam, deleteTeam, updateTeam } from "../actions";
 import { ImportTeams } from "./ImportTeams";
+import { divisionCode, getDivisionContext } from "@/lib/division";
 
 export default async function TeamsPage({
   params,
@@ -13,11 +14,15 @@ export default async function TeamsPage({
   searchParams: FlashParams;
 }) {
   const [{ tid }, sp] = await Promise.all([params, searchParams]);
-  const setup = await getTournamentSetup(Number(tid));
+  const dctx = await getDivisionContext(Number(tid));
+  const setup = await getTournamentSetup(Number(tid), dctx.current?.id);
   if (!setup) notFound();
-  const { tournament: t, teams, pools, poolMatchCount } = setup;
+  const { tournament: t, pools, poolMatchCount, division } = setup;
+  const multi = dctx.multi;
   const locked = poolMatchCount > 0;
-  const poolName = new Map(pools.map((p) => [p.id, p.name]));
+  // Multi-division: this tab lists the current division's teams (switch divisions above).
+  const teams = multi && division ? setup.teams.filter((x) => x.divisionId === division.id) : setup.teams;
+  const lockedTeam = (divId: number) => setup.lockedDivisionIds.includes(divId);
 
   return (
     <div className="flex flex-col gap-6">
@@ -25,7 +30,9 @@ export default async function TeamsPage({
 
       <section className="card">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold">Teams ({teams.length})</h2>
+          <h2 className="text-lg font-semibold">
+            {multi && division ? `${division.name} teams` : "Teams"} ({teams.length})
+          </h2>
           <span className="hint">Seed 1 = strongest. Seeds drive the snake into pools.</span>
         </div>
         {teams.length === 0 ? (
@@ -56,7 +63,27 @@ export default async function TeamsPage({
                     <input id={`club-${team.id}`} name="club" defaultValue={team.club} />
                   </div>
                   <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
-                    <span className="hint whitespace-nowrap">{team.poolId ? poolName.get(team.poolId) : "No pool"}</span>
+                    <span className="hint whitespace-nowrap">{team.poolName ?? "No pool"}</span>
+                    {multi && (
+                      <>
+                        <label className="sr-only" htmlFor={`div-${team.id}`}>
+                          Division
+                        </label>
+                        <select
+                          id={`div-${team.id}`}
+                          name="divisionId"
+                          defaultValue={team.divisionId}
+                          disabled={lockedTeam(team.divisionId)}
+                          className="!min-h-10 text-sm"
+                        >
+                          {dctx.divisions.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {divisionCode(d)}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
                   </div>
                   <div className="col-span-2 flex gap-2 sm:col-span-1">
                     <SubmitButton className="btn-secondary btn-sm flex-1" pendingText="…">
@@ -67,7 +94,7 @@ export default async function TeamsPage({
                       className="btn-danger btn-sm"
                       pendingText="…"
                       confirm={`Delete ${team.name}?`}
-                      disabled={locked}
+                      disabled={lockedTeam(team.divisionId)}
                       aria-label={`Delete ${team.name}`}
                     >
                       Delete
@@ -81,8 +108,9 @@ export default async function TeamsPage({
       </section>
 
       <form action={addTeam} className="card flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Add a team</h2>
+        <h2 className="text-lg font-semibold">Add a team{multi && division ? ` to ${division.name}` : ""}</h2>
         <input type="hidden" name="tid" value={t.id} />
+        {division && <input type="hidden" name="div" value={division.id} />}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <div className="field sm:col-span-2">
             <label htmlFor="new-name">Name</label>
@@ -111,7 +139,12 @@ export default async function TeamsPage({
         <SubmitButton>Add team</SubmitButton>
       </form>
 
-      <ImportTeams tid={t.id} locked={locked} />
+      <ImportTeams
+        tid={t.id}
+        locked={locked}
+        division={division ? { id: division.id, name: division.name } : null}
+        multi={multi}
+      />
     </div>
   );
 }

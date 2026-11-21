@@ -2,15 +2,21 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getMatchForScoring, getTournament } from "@/db/queries";
 import { formatTime } from "@/lib/time";
+import { divisionCode, getDivisionContext } from "@/lib/division";
 import { ScoreForm } from "./ScoreForm";
 
 export const dynamic = "force-dynamic";
 
 export default async function ScoreMatchPage({ params }: { params: Promise<{ tid: string; mid: string }> }) {
   const { tid, mid } = await params;
-  const [t, row] = await Promise.all([getTournament(Number(tid)), getMatchForScoring(Number(tid), Number(mid))]);
+  const [t, row, dctx] = await Promise.all([
+    getTournament(Number(tid)),
+    getMatchForScoring(Number(tid), Number(mid)),
+    getDivisionContext(Number(tid)),
+  ]);
   if (!t || !row) notFound();
   const { m, stage, court, pool } = row;
+  const div = dctx.multi ? dctx.divisions.find((d) => d.id === stage.divisionId) : undefined;
   return (
     <div className="mx-auto flex max-w-md flex-col gap-3">
       <nav className="text-sm">
@@ -34,7 +40,7 @@ export default async function ScoreMatchPage({ params }: { params: Promise<{ tid
           teamB: row.teamB,
           work: row.work,
           court: court?.name ?? "No court",
-          label: pool?.name ?? stage.name,
+          label: (div ? `${divisionCode(div)} · ` : "") + (pool?.name ?? stage.name),
           time: formatTime(m.actualStart ?? m.estStart, t.timezone),
         }}
       />

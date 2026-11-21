@@ -19,6 +19,7 @@ import {
   updateMatchDetails,
 } from "@/db/schedule";
 import { requireAdmin } from "@/lib/session";
+import { divisionFromForm } from "@/lib/division";
 import { intOr, str, withFlash } from "@/lib/util";
 import { zonedToUtc } from "@/lib/time";
 
@@ -58,16 +59,22 @@ async function formRun(formData: FormData, fn: Parameters<typeof run>[1]) {
 
 export async function generateScheduleForm(formData: FormData) {
   await formRun(formData, async (tx) => {
-    await clearSnapshots(tx, intOr(formData.get("tid"), 0));
-    const n = await generatePoolSchedule(tx, intOr(formData.get("tid"), 0));
+    const tid = intOr(formData.get("tid"), 0);
+    await clearSnapshots(tx, tid);
+    const div = await divisionFromForm(formData, tid);
+    const courtIds = formData.getAll("courtIds").map(Number).filter((n) => n > 0);
+    if (!courtIds.length) throw new ScheduleError("Pick at least one court.");
+    const n = await generatePoolSchedule(tx, tid, div?.id, courtIds);
     return `Generated ${n} pool matches.`;
   });
 }
 
 export async function clearScheduleForm(formData: FormData) {
   await formRun(formData, async (tx) => {
-    await clearSnapshots(tx, intOr(formData.get("tid"), 0));
-    const n = await clearPoolSchedule(tx, intOr(formData.get("tid"), 0));
+    const tid = intOr(formData.get("tid"), 0);
+    await clearSnapshots(tx, tid);
+    const div = await divisionFromForm(formData, tid);
+    const n = await clearPoolSchedule(tx, tid, div?.id);
     return `Cleared ${n} pool matches.`;
   });
 }

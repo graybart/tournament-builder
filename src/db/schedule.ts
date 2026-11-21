@@ -19,13 +19,20 @@ export async function stageIdsOf(tx: Tx, tournamentId: number) {
   return rows.map((r) => r.id);
 }
 
-export async function poolStageFor(tx: Tx, tournamentId: number) {
+/** A division's pool stage (the first division's when no division is given). */
+export async function poolStageFor(tx: Tx, tournamentId: number, divisionId?: number | null) {
   const [row] = await tx
     .select({ stage: stages })
     .from(stages)
     .innerJoin(divisions, eq(divisions.id, stages.divisionId))
-    .where(and(eq(divisions.tournamentId, tournamentId), eq(stages.type, "pool")))
-    .orderBy(asc(stages.sortOrder))
+    .where(
+      and(
+        eq(divisions.tournamentId, tournamentId),
+        eq(stages.type, "pool"),
+        divisionId ? eq(divisions.id, divisionId) : undefined,
+      ),
+    )
+    .orderBy(asc(divisions.sortOrder), asc(divisions.id), asc(stages.sortOrder))
     .limit(1);
   return row?.stage ?? null;
 }
@@ -98,11 +105,20 @@ export function defaultStageStart(t: { startDate: string; timezone: string }) {
   return zonedToUtc(`${t.startDate}T08:00`, t.timezone);
 }
 
-/** Create the round-robin matches for every pool and place them on court queues. */
-export async function generatePoolSchedule(tx: Tx, tournamentId: number): Promise<number> {
+/**
+ * Create the round-robin matches for every pool in a division and place them on court queues.
+ * `courtIds` limits which courts the division uses (default: the division's usual courts, or all).
+ * On a court that already has pool play from another division, these matches follow it.
+ */
+export async function generatePoolSchedule(
+  tx: Tx,
+  tournamentId: number,
+  divisionId?: number | null,
+  courtIds?: number[] | null,
+): Promise<number> {
   const [t] = await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId));
   if (!t) throw new ScheduleError("Tournament not found.");
-  const stage = await poolStageFor(tx, tournamentId);
+  const stage = await poolStageFor(tx, tournamentId, divisionId);
   if (!stage) throw new ScheduleError("No pool stage found.");
   const [existing] = await tx.select({ n: sql<number>`count(*)::int` }).from(matches).where(eq(matches.stageId, stage.id));
   if ((existing?.n ?? 0) > 0) throw new ScheduleError("A pool schedule already exists. Clear it first.");
@@ -114,7 +130,10 @@ export async function generatePoolSchedule(tx: Tx, tournamentId: number): Promis
     .from(poolTeams)
     .where(inArray(poolTeams.poolId, poolRows.map((p) => p.id)))
     .orderBy(asc(poolTeams.position), asc(poolTeams.teamId));
-  const courtRows = await tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
+  const allCourts = await tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
+  const [div] = await tx.select().from(divisions).where(eq(divisions.id, stage.divisionId));
+  const wanted = courtIds?.length ? courtIds : div?.courtIds?.length ? div.courtIds : null;
+  const courtRows = wanted ? allCourts.filter((c) => wanted.includes(c.id)) : allCourts;
   if (courtRows.length === 0) throw new ScheduleError("Add at least one court first.");
 
   const small = poolRows.filter((p) => members.filter((m) => m.poolId === p.id).length < 2);
@@ -128,7 +147,29 @@ export async function generatePoolSchedule(tx: Tx, tournamentId: number): Promis
   const stageIds = await stageIdsOf(tx, tournamentId);
   const [maxNum] = await tx.select({ n: max(matches.number) }).from(matches).where(inArray(matches.stageId, stageIds));
 
-  // Courts may already have bracket/other matches queued; pool matches go first on each court.
+  // On each court, new pool matches go after any pool play already there (another division) and
+  // before later stages (brackets, Swiss), which shift back.
+  const poolStageIds = (
+    await tx
+      .select({ id: stages.id })
+      .from(stages)
+      .innerJoin(divisions, eq(divisions.id, stages.divisionId))
+      .where(and(eq(divisions.tournamentId, tournamentId), eq(stages.type, "pool")))
+  ).map((r) => r.id);
+  const offsetLive = new Map<number, number>();
+  const offsetPlanned = new Map<number, number>();
+  for (const c of courtRows) {
+    const [a] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(matches)
+      .where(and(eq(matches.courtId, c.id), inArray(matches.stageId, poolStageIds)));
+    const [b] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(matches)
+      .where(and(eq(matches.plannedCourtId, c.id), inArray(matches.stageId, poolStageIds)));
+    offsetLive.set(c.id, a?.n ?? 0);
+    offsetPlanned.set(c.id, b?.n ?? 0);
+  }
   const plan = planPoolStage(
     poolRows.map((p) => ({ poolId: p.id, teams: members.filter((m) => m.poolId === p.id).map((m) => m.teamId) })),
     courtRows.length,
@@ -148,9 +189,9 @@ export async function generatePoolSchedule(tx: Tx, tournamentId: number): Promis
       teamBSource: { kind: "team" as const },
       workTeamId: s.work,
       courtId: courtRows[s.courtIndex]!.id,
-      queueOrder: s.queueOrder,
+      queueOrder: s.queueOrder + offsetLive.get(courtRows[s.courtIndex]!.id)!,
       plannedCourtId: courtRows[s.courtIndex]!.id,
-      plannedQueueOrder: s.queueOrder,
+      plannedQueueOrder: s.queueOrder + offsetPlanned.get(courtRows[s.courtIndex]!.id)!,
     })),
   );
   // Shift anything already queued on these courts (e.g. later stages) behind the pool matches.
@@ -163,19 +204,33 @@ export async function generatePoolSchedule(tx: Tx, tournamentId: number): Promis
     await tx
       .update(matches)
       .set({ queueOrder: sql`${matches.queueOrder} + ${n}` })
-      .where(and(eq(matches.courtId, cid), sql`${matches.stageId} <> ${stage.id}`, isNotNull(matches.queueOrder)));
+      .where(
+        and(
+          eq(matches.courtId, cid),
+          sql`${matches.stageId} <> ${stage.id}`,
+          isNotNull(matches.queueOrder),
+          sql`${matches.queueOrder} >= ${offsetLive.get(cid)!}`,
+        ),
+      );
     await tx
       .update(matches)
       .set({ plannedQueueOrder: sql`${matches.plannedQueueOrder} + ${n}` })
-      .where(and(eq(matches.plannedCourtId, cid), sql`${matches.stageId} <> ${stage.id}`, isNotNull(matches.plannedQueueOrder)));
+      .where(
+        and(
+          eq(matches.plannedCourtId, cid),
+          sql`${matches.stageId} <> ${stage.id}`,
+          isNotNull(matches.plannedQueueOrder),
+          sql`${matches.plannedQueueOrder} >= ${offsetPlanned.get(cid)!}`,
+        ),
+      );
   }
   await recomputeEstimates(tx, tournamentId);
   return plan.length;
 }
 
 /** Delete the pool schedule. Refuses once any pool match has started or has scores. */
-export async function clearPoolSchedule(tx: Tx, tournamentId: number): Promise<number> {
-  const stage = await poolStageFor(tx, tournamentId);
+export async function clearPoolSchedule(tx: Tx, tournamentId: number, divisionId?: number | null): Promise<number> {
+  const stage = await poolStageFor(tx, tournamentId, divisionId);
   if (!stage) throw new ScheduleError("No pool stage found.");
   const [played] = await tx
     .select({ n: sql<number>`count(*)::int` })

@@ -28,7 +28,11 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
     async (tx) => {
       const [t] = await tx.select().from(tournaments).where(eq(tournaments.slug, slug));
       if (!t) return null;
-      const divs = await tx.select({ id: divisions.id }).from(divisions).where(eq(divisions.tournamentId, t.id));
+      const divs = await tx
+        .select()
+        .from(divisions)
+        .where(eq(divisions.tournamentId, t.id))
+        .orderBy(asc(divisions.sortOrder), asc(divisions.id));
       const divIds = divs.map((d) => d.id);
       const [courtRows, teamRows, stageRows] = await Promise.all([
         tx.select().from(courts).where(eq(courts.tournamentId, t.id)).orderBy(asc(courts.sortOrder), asc(courts.id)),
@@ -91,11 +95,16 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           timezone: t.timezone,
           staleAfterMinutes: t.settings.staleAfterMinutes,
           minutesPerMatch: t.settings.defaultMatchMinutes,
+          multiDivision: !!t.settings.multiDivision,
+          about: t.about,
+          logoUrl: t.logoUrl,
         },
-        courts: courtRows.map((c) => ({ id: c.id, name: c.name })),
-        teams: teamRows.map((x) => ({ id: x.id, name: x.name, club: x.club })),
+        divisions: divs.map((d) => ({ id: d.id, name: d.name, code: d.code, courtIds: d.courtIds })),
+        courts: courtRows.map((c) => ({ id: c.id, name: c.name, stream: c.streamUrl })),
+        teams: teamRows.map((x) => ({ id: x.id, name: x.name, club: x.club, divisionId: x.divisionId })),
         stages: stageRows.map((s) => ({
           id: s.id,
+          divisionId: s.divisionId,
           type: s.type,
           name: s.name,
           order: s.sortOrder,
@@ -128,6 +137,7 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           sets: m.sets,
           changedAt: iso(m.scoreChangedAt),
           review: m.needsReview,
+          stream: m.streamUrl,
         })),
         seeds,
         swiss,

@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type {
+  BracketSlot,
   MatchFormat,
   SetScore,
   SlotSource,
@@ -35,6 +36,10 @@ export const tournaments = pgTable("tournaments", {
   startDate: date().notNull(),
   endDate: date().notNull(),
   timezone: text().notNull().default("America/New_York"),
+  /** "About Event" text shown on the public site (plain text; URLs become links). */
+  about: text().notNull().default(""),
+  /** Optional logo image URL for the About Event page. */
+  logoUrl: text().notNull().default(""),
   isActive: boolean().notNull().default(false),
   settings: jsonb().$type<TournamentSettings>().notNull(),
   /** Bumped on every write; public pages poll this as an ETag. */
@@ -54,7 +59,11 @@ export const divisions = pgTable(
       .notNull()
       .references(() => tournaments.id, { onDelete: "cascade" }),
     name: text().notNull(),
+    /** Short code shown on chips, e.g. "18 O". Falls back to the name. */
+    code: text().notNull().default(""),
     sortOrder: integer().notNull().default(0),
+    /** Courts this division usually plays on (pre-checked when generating its schedule). Empty = all. */
+    courtIds: jsonb().$type<number[]>().notNull().default([]),
   },
   (t) => [index().on(t.tournamentId)],
 );
@@ -68,6 +77,8 @@ export const courts = pgTable(
       .references(() => tournaments.id, { onDelete: "cascade" }),
     name: text().notNull(),
     sortOrder: integer().notNull().default(0),
+    /** Live-stream link for this court (optional). */
+    streamUrl: text(),
   },
   (t) => [index().on(t.tournamentId)],
 );
@@ -151,6 +162,8 @@ export const bracketSeeds = pgTable(
     label: text().notNull().default(""),
     /** Why this team got this seed (shown to organizers). */
     note: text().notNull().default(""),
+    /** Fixed-slot brackets: the finishing place this line is tied to. Null for ranked seeding. */
+    slot: jsonb().$type<BracketSlot>(),
   },
   (t) => [primaryKey({ columns: [t.stageId, t.seed] })],
 );
@@ -185,6 +198,8 @@ export const matches = pgTable(
     plannedQueueOrder: integer(),
     /** Estimated start, recomputed from the court queue after every schedule change. */
     estStart: timestamp({ withTimezone: true }),
+    /** Stream link for just this match (overrides the court's). */
+    streamUrl: text(),
     /** Organizer-pinned earliest start time. */
     notBefore: timestamp({ withTimezone: true }),
     actualStart: timestamp({ withTimezone: true }),

@@ -12,7 +12,10 @@ TypeScript, Tailwind, Drizzle ORM, and Postgres (Neon). Deploys to Vercel.
 | c | Score entry, standings, tiebreakers | ✅ |
 | d | Swiss rounds, bracket seeding and display | ✅ |
 | e | Public team, pool, and court views | ✅ |
-| f | Full tests and deploy guide | ⏳ |
+| 1 | Divisions, fixed bracket slots, stream links, About page data | ✅ |
+| 2 | Public site in the Otto layout (GT colors) | ⏳ |
+| 3 | Admin restyle to match | ⏳ |
+| 4 | Full tests and deploy guide | ⏳ |
 
 ## Requirements
 
@@ -53,6 +56,7 @@ pnpm db:seed --format pool-swiss-bracket   # demo with a Swiss stage
 pnpm db:seed --no-schedule                 # demo without the pool schedule
 pnpm db:seed --played 0                    # schedule only, no results (default: 3 rounds final, 4th live)
 pnpm db:seed --played all                  # pool play done, first Gold (or Swiss) round played
+pnpm db:seed --divisions                   # two divisions: Men's (22 teams, Courts 1–6), Women's (12, Courts 7–9)
 ```
 
 ## How scheduling works
@@ -86,12 +90,25 @@ pnpm db:seed --played all                  # pool play done, first Gold (or Swis
   head-to-head applies as soon as a tie is down to two teams. Every broken tie gets a plain-English note. A tie
   nothing can break is marked with * and the pool asks for a manual order.
 
+## Divisions
+
+- Off by default (Settings → "Several divisions"). Off, there is one division and no division picker anywhere.
+- On, each division has a name, a short code shown on schedules ("M", "W"), and its usual courts. The admin
+  tabs work on one division at a time: pick it with the chips under the tabs (remembered per browser).
+- Courts are shared. Each division's pool schedule is generated separately on the courts you tick; if another
+  division's pool play is already on a court, the new matches follow it. Bracket matches stay on the
+  division's usual courts (or the courts its pool play used).
+- Team CSV imports and the new-tournament paste accept a `division` column (name or code).
+
 ## How brackets and Swiss work
 
 - **Brackets** (Brackets tab): pick the source (pool play or Swiss) and which places qualify, e.g. 1st–2nd from
   every pool for Gold, 3rd–4th for Silver. With "advance best next-place teams" on (Settings), add the best N
   teams from the next place.
-- **Seeding:** all 1st-place teams first, then 2nds, and so on. Within a place, teams from different pools are
+- **Fixed slots (default):** every bracket line is tied to a finishing place, e.g. "1st Pool A" vs "2nd Pool C",
+  so teams know where they go next before pool play ends (like AES/Otto). Slots are laid out so no first-round
+  match pairs two teams from the same pool. Each line's slot can be changed by hand ("Tied to").
+- **Ranked seeding (optional):** all 1st-place teams first, then 2nds, and so on. Within a place, teams from different pools are
   compared by match win %, then set %, then point ratio, so a team from a 3-team pool isn't penalized against
   one from a 4-team pool. Byes go to the top seeds. Every seed can be set by hand (picking a team that already
   holds a seed swaps the two).

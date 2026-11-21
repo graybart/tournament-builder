@@ -27,6 +27,7 @@ function match(o: Partial<SnapMatch> & { id: number }): SnapMatch {
     sets: [],
     changedAt: null,
     review: false,
+    stream: null,
     ...o,
   };
 }
@@ -36,12 +37,13 @@ function snap(matches: SnapMatch[], extra: Partial<Snapshot> = {}): Snapshot {
     rev: 1,
     updatedAt: T(0),
     generatedAt: T(0),
-    tournament: { name: "T", slug: "t", venue: "", startDate: "2026-10-17", endDate: "2026-10-17", timezone: "America/New_York", staleAfterMinutes: 3, minutesPerMatch: 50 },
-    courts: [{ id: 100, name: "Court 1" }, { id: 200, name: "Court 2" }],
-    teams: [1, 2, 3, 4].map((id) => ({ id, name: `Team ${id}`, club: "" })),
+    tournament: { name: "T", slug: "t", venue: "", startDate: "2026-10-17", endDate: "2026-10-17", timezone: "America/New_York", staleAfterMinutes: 3, minutesPerMatch: 50, multiDivision: false, about: "", logoUrl: "" },
+    divisions: [{ id: 1, name: "Open", code: "", courtIds: [] }],
+    courts: [{ id: 100, name: "Court 1", stream: null }, { id: 200, name: "Court 2", stream: null }],
+    teams: [1, 2, 3, 4].map((id) => ({ id, name: `Team ${id}`, club: "", divisionId: 1 })),
     stages: [
-      { id: 1, type: "pool", name: "Pool Play", order: 0, format: DEFAULT_POOL_FORMAT, startsAt: T(0), sourceStageId: null, rounds: null, byes: [] },
-      { id: 2, type: "bracket", name: "Gold", order: 1, format: DEFAULT_BEST_OF_3, startsAt: null, sourceStageId: 1, rounds: null, byes: [] },
+      { id: 1, divisionId: 1, type: "pool", name: "Pool Play", order: 0, format: DEFAULT_POOL_FORMAT, startsAt: T(0), sourceStageId: null, rounds: null, byes: [] },
+      { id: 2, divisionId: 1, type: "bracket", name: "Gold", order: 1, format: DEFAULT_BEST_OF_3, startsAt: null, sourceStageId: 1, rounds: null, byes: [] },
     ],
     pools: [{ id: 10, stageId: 1, name: "Pool A", teamIds: [1, 2, 3, 4], standings: [], completed: 0, total: 0, overridden: false }],
     matches,

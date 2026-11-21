@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getScheduleView } from "@/db/queries";
+import { divisionCode, getDivisionContext } from "@/lib/division";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { findConflicts, findStageOrderIssues, stageGraph, type Conflict } from "@/engine/queue";
@@ -20,15 +21,27 @@ export default async function SchedulePage({
   searchParams: FlashParams;
 }) {
   const [{ tid }, sp] = await Promise.all([params, searchParams]);
+  const dctx = await getDivisionContext(Number(tid));
   const view = await getScheduleView(Number(tid));
   if (!view) notFound();
   const { tournament: t, courts, teams, stages, pools, matches } = view;
   const tz = t.timezone;
-  const poolStage = stages.find((s) => s.type === "pool") ?? null;
+  const division = dctx.current;
+  const multi = dctx.multi && dctx.divisions.length > 0;
+  const poolStage = stages.find((s) => s.type === "pool" && s.divisionId === division?.id) ?? null;
   const poolMatches = poolStage ? matches.filter((m) => m.stageId === poolStage.id) : [];
+  const divisionPools = pools.filter((p) => p.stageId === poolStage?.id);
   const teamName = new Map(teams.map((tm) => [tm.id, tm.name]));
-  const poolName = new Map(pools.map((p) => [p.id, p.name]));
-  const stageName = new Map(stages.map((s) => [s.id, s.name]));
+  const codeOfStage = new Map(
+    stages.map((s) => {
+      const d = dctx.divisions.find((x) => x.id === s.divisionId);
+      return [s.id, d ? divisionCode(d) : ""];
+    }),
+  );
+  const prefix = (stageId: number) => (multi ? `${codeOfStage.get(stageId)} · ` : "");
+  const poolName = new Map(pools.map((p) => [p.id, `${prefix(p.stageId)}${p.name}`]));
+  const stageName = new Map(stages.map((s) => [s.id, `${prefix(s.id)}${s.name}`]));
+  const defaultCourts = division?.courtIds?.length ? division.courtIds : courts.map((c) => c.id);
   const dur = t.settings.defaultMatchMinutes * 60_000;
 
   const conflicts = findConflicts(
@@ -40,8 +53,9 @@ export default async function SchedulePage({
       teamAId: m.teamAId,
       teamBId: m.teamBId,
       workTeamId: m.workTeamId,
-      start: m.estStart,
-      end: m.estStart ? new Date(m.estStart.getTime() + dur) : null,
+      // Played matches use their real times; the rest use estimates.
+      start: m.actualStart ?? m.estStart,
+      end: m.actualEnd ?? ((m.actualStart ?? m.estStart) ? new Date((m.actualStart ?? m.estStart)!.getTime() + dur) : null),
     })),
     (id) => teamName.get(id) ?? "Unknown team",
   );
@@ -114,8 +128,9 @@ export default async function SchedulePage({
     <form action={setStageStartForm} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="tid" value={t.id} />
       <input type="hidden" name="stageId" value={poolStage.id} />
+      {division && <input type="hidden" name="div" value={division.id} />}
       <div className="field min-w-56 flex-1">
-        <label htmlFor="startsAt">Pool play starts</label>
+        <label htmlFor="startsAt">{multi && division ? `${division.name} pool play starts` : "Pool play starts"}</label>
         <input id="startsAt" name="startsAt" type="datetime-local" defaultValue={startValue} required />
       </div>
       <SubmitButton className="btn-secondary">Save start time</SubmitButton>
@@ -126,47 +141,69 @@ export default async function SchedulePage({
     <div className="flex flex-col gap-6">
       <Flash ok={sp.ok} error={sp.error} />
 
-      {poolMatches.length === 0 ? (
-        <section className="card flex flex-col gap-4">
-          <h2 className="text-lg font-semibold">Generate the pool schedule</h2>
-          <p>
-            Creates every round-robin match for each pool, puts each pool on its own court (extra pools follow on the
-            least-busy courts), orders matches so teams get rest, and assigns work teams. You can move anything afterward.
-          </p>
-          <p className="hint">
-            {pools.length} pools · {courts.length} courts · about {t.settings.defaultMatchMinutes} min per match. Pool membership
-            locks once the schedule exists.
-          </p>
-          {StartForm}
-          <form action={generateScheduleForm}>
+      <section className="card flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">
+          {multi && division ? `${division.name} pool schedule` : "Pool schedule"}
+          {poolMatches.length > 0 && <span className="ml-2 text-sm font-normal text-navy/70">{poolMatches.length} matches</span>}
+        </h2>
+        {poolMatches.length === 0 && (
+          <>
+            <p>
+              Creates every round-robin match for each pool, puts each pool on its own court (extra pools follow on the
+              least-busy courts), orders matches so teams get rest, and assigns work teams. You can move anything afterward.
+            </p>
+            <p className="hint">
+              {divisionPools.length} pools · about {t.settings.defaultMatchMinutes} min per match. Pool membership locks once the
+              schedule exists.
+              {multi && " Courts already used by another division’s pool play get these matches after theirs."}
+            </p>
+          </>
+        )}
+        {StartForm}
+        {poolMatches.length === 0 ? (
+          <form action={generateScheduleForm} className="flex flex-col gap-3">
             <input type="hidden" name="tid" value={t.id} />
-            <SubmitButton pendingText="Generating…">Generate pool schedule</SubmitButton>
+            {division && <input type="hidden" name="div" value={division.id} />}
+            <fieldset>
+              <legend className="font-medium">Courts to use</legend>
+              <div className="mt-1 flex flex-wrap gap-x-4">
+                {courts.map((c) => (
+                  <label key={c.id} className="flex min-h-10 items-center gap-2 text-sm">
+                    <input type="checkbox" name="courtIds" value={c.id} defaultChecked={defaultCourts.includes(c.id)} className="size-5" />
+                    {c.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <SubmitButton pendingText="Generating…">
+              {multi && division ? `Generate ${divisionCode(division)} pool schedule` : "Generate pool schedule"}
+            </SubmitButton>
           </form>
-        </section>
-      ) : (
-        <>
-          <section className="card flex flex-col gap-4">
-            {StartForm}
-            <div className="flex flex-wrap gap-2">
-              <form action={renumberForm}>
-                <input type="hidden" name="tid" value={t.id} />
-                <SubmitButton className="btn-secondary btn-sm" pendingText="Renumbering…">
-                  Renumber matches by time
-                </SubmitButton>
-              </form>
-              <form action={clearScheduleForm}>
-                <input type="hidden" name="tid" value={t.id} />
-                <SubmitButton
-                  className="btn-danger btn-sm"
-                  pendingText="Clearing…"
-                  confirm="Delete every pool match? Only possible before any scores are entered."
-                >
-                  Clear pool schedule
-                </SubmitButton>
-              </form>
-            </div>
-          </section>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <form action={renumberForm}>
+              <input type="hidden" name="tid" value={t.id} />
+              <SubmitButton className="btn-secondary btn-sm" pendingText="Renumbering…">
+                Renumber matches by time
+              </SubmitButton>
+            </form>
+            <form action={clearScheduleForm}>
+              <input type="hidden" name="tid" value={t.id} />
+              {division && <input type="hidden" name="div" value={division.id} />}
+              <SubmitButton
+                className="btn-danger btn-sm"
+                pendingText="Clearing…"
+                confirm="Delete every pool match in this division? Only possible before any scores are entered."
+              >
+                {multi && division ? `Clear ${divisionCode(division)} pool schedule` : "Clear pool schedule"}
+              </SubmitButton>
+            </form>
+          </div>
+        )}
+      </section>
 
+      {matches.length > 0 && (
+        <>
           <section aria-labelledby="conflicts-h" className="card flex flex-col gap-2">
             <h2 id="conflicts-h" className="text-lg font-semibold">
               Conflicts
@@ -207,7 +244,7 @@ export default async function SchedulePage({
             courts={courts.map((c) => ({ id: c.id, name: c.name }))}
             matches={board}
             teams={teams.map((tm) => ({ id: tm.id, name: tm.name }))}
-            pools={pools.filter((p) => p.stageId === poolStage?.id).map((p) => ({ id: p.id, name: p.name }))}
+            pools={divisionPools.map((p) => ({ id: p.id, name: poolName.get(p.id) ?? p.name }))}
             undo={snap ? { label: snap.label, actor: snap.actor, ago: ago(snap.at) } : null}
           />
         </>
