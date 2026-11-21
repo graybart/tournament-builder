@@ -34,8 +34,8 @@ export function DivisionSwitcher({
             })
           }
           className={
-            "btn btn-sm shrink-0 whitespace-nowrap " +
-            (d.id === currentId ? "bg-navy text-white" : "border-2 border-navy/30 bg-white text-navy")
+            "flex min-h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-sm font-bold whitespace-nowrap transition-colors " +
+            (d.id === currentId ? "bg-navy text-white" : "border border-navy/20 bg-white text-navy hover:border-navy/50")
           }
         >
           {d.label} <span className={d.id === currentId ? "text-white/70" : "text-navy/50"}>· {d.teams}</span>

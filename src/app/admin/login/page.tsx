@@ -13,8 +13,15 @@ export default async function LoginPage({
   const sp = await searchParams;
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
-      <h1 className="mb-1 text-2xl font-bold">Organizer sign in</h1>
-      <p className="hint mb-6">Use the shared organizer password.</p>
+      <div className="mb-6 flex items-center gap-3">
+        <span aria-hidden className="flex size-11 items-center justify-center rounded-lg bg-navy text-lg font-black text-gold">
+          O
+        </span>
+        <div>
+          <h1 className="text-2xl font-bold leading-tight">Organizer sign in</h1>
+          <p className="hint">Use the shared organizer password.</p>
+        </div>
+      </div>
       <Flash ok={sp.ok} error={sp.error} />
       <form action={login} className="card flex flex-col gap-4">
         <input type="hidden" name="next" value={sp.next ?? "/admin"} />

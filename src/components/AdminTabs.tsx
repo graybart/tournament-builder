@@ -16,18 +16,18 @@ export function AdminTabs({ tid }: { tid: number }) {
     { href: `${base}/audit`, label: "Log" },
   ];
   return (
-    <nav aria-label="Tournament sections" className="-mx-4 mb-6 overflow-x-auto border-b-2 border-navy/10 px-4">
-      <ul className="flex gap-1">
+    <nav aria-label="Tournament sections" className="-mx-4 mb-4 overflow-x-auto px-4">
+      <ul className="flex w-max min-w-full gap-1 rounded-lg bg-navy/8 p-1">
         {tabs.map((t) => {
           const active = t.href === base ? pathname === base : pathname.startsWith(t.href);
           return (
-            <li key={t.href}>
+            <li key={t.href} className="flex-1">
               <Link
                 href={t.href}
                 aria-current={active ? "page" : undefined}
                 className={
-                  "inline-flex min-h-12 items-center border-b-4 px-4 font-semibold " +
-                  (active ? "border-gold text-navy" : "border-transparent text-navy/70 hover:text-navy")
+                  "flex min-h-10 items-center justify-center rounded-md px-3.5 text-sm font-semibold whitespace-nowrap transition-colors " +
+                  (active ? "bg-white text-navy shadow-sm" : "text-navy/65 hover:text-navy")
                 }
               >
                 {t.label}

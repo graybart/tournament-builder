@@ -10,20 +10,23 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const session = await requireAdmin();
   return (
     <div className="min-h-dvh">
-      <header className="bg-navy text-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <Link href="/admin" className="text-lg font-bold">
+      <header className="sticky top-0 z-40 bg-navy text-white shadow-md">
+        <div className="mx-auto flex min-h-14 max-w-5xl items-center justify-between gap-3 px-4">
+          <Link href="/admin" className="flex items-center gap-3 text-base font-bold">
+            <span aria-hidden className="flex size-8 items-center justify-center rounded bg-gold text-sm font-black text-navy">
+              O
+            </span>
             Organizer
           </Link>
           <div className="flex items-center gap-3 text-sm">
-            <span className="hidden sm:inline">Signed in as {session.name}</span>
+            <span className="hidden text-white/80 sm:inline">Signed in as {session.name}</span>
             <form action={logout}>
-              <button className="btn btn-sm border-2 border-white/60 text-white hover:bg-white/10">Sign out</button>
+              <button className="btn btn-sm border border-white/40 text-white hover:bg-white/10">Sign out</button>
             </form>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-5">{children}</main>
     </div>
   );
 }

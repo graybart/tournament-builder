@@ -28,15 +28,18 @@ export default async function TournamentLayout({
     : [];
   return (
     <>
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-2xl font-bold">{t.name}</h1>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="min-w-0 flex-1 text-2xl font-bold leading-tight">{t.name}</h1>
         {t.isActive ? (
-          <span className="rounded-full bg-lawn px-3 py-1 text-sm font-semibold text-white">Active</span>
+          <span className="rounded-full bg-lawn px-3 py-1 text-xs font-bold text-white">ACTIVE</span>
         ) : (
           <Link href="/admin" className="text-sm font-medium text-darkgold underline">
             Not active on public site
           </Link>
         )}
+        <Link href={`/${t.slug}`} target="_blank" className="text-sm font-semibold text-darkgold underline">
+          Public site ↗
+        </Link>
       </div>
       <AdminTabs tid={t.id} />
       {ctx.multi && ctx.divisions.length > 0 && (
