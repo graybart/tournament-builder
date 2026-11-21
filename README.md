@@ -35,7 +35,28 @@ Copy `.env.example` to `.env.local` and fill in:
 
 `.env*` files are git-ignored. Never commit them.
 
-## Run locally
+## Run locally — the easy way (Docker)
+
+Needs only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (no Node, pnpm or database setup).
+
+```bash
+git clone https://github.com/graybart/tournament-builder.git
+cd tournament-builder
+./start.sh
+```
+
+The first run downloads everything, creates the database, loads a demo tournament (Men's and Women's
+divisions), and opens http://localhost:3000. Admin is http://localhost:3000/admin with password `letmein`
+(change `ADMIN_PASSWORD` in `.env.local`). Ctrl+C stops it; your data is kept for next time.
+
+```bash
+./start.sh --seed       # reload the demo tournament (--seed-one for a single division)
+./start.sh --local      # database in Docker, site with your own Node + pnpm (faster reloads)
+./start.sh --stop       # stop the database too
+./start.sh --reset      # delete all local data and start over
+```
+
+## Run locally — by hand
 
 ```bash
 pnpm install

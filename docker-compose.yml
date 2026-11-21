@@ -1,0 +1,68 @@
+# Local development in Docker: Postgres + the app. Usually started with ./start.sh.
+#
+#   ./start.sh            everything in Docker (only Docker Desktop needed)
+#   ./start.sh --local    Postgres in Docker, the app with your own Node/pnpm
+#
+# Data lives in the "pgdata" volume, so it survives restarts. ./start.sh --reset wipes it.
+name: tournament-builder
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: tourney
+    ports:
+      # 54329 on your Mac, so it never clashes with another Postgres on 5432.
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tourney"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    image: node:22-bookworm-slim
+    working_dir: /app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/tourney
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-letmein}
+      SESSION_SECRET: ${SESSION_SECRET:-local-dev-secret-not-for-production-use}
+      # Set to 1 by start.sh on the first run (or with --seed) to load the demo tournament.
+      SEED: ${SEED:-0}
+      SEED_ARGS: ${SEED_ARGS---divisions}
+      # File watching through a Docker bind mount on macOS needs polling.
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - .:/app
+      # Linux packages live in Docker volumes, not your folder (your Mac's node_modules stay separate).
+      - node_modules:/app/node_modules
+      - next_cache:/app/.next
+      - pnpm_store:/root/.local/share/pnpm/store
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        corepack enable
+        pnpm install --frozen-lockfile
+        pnpm db:migrate
+        if [ "$$SEED" = "1" ]; then pnpm db:seed $$SEED_ARGS; fi
+        exec pnpm dev --hostname 0.0.0.0 --port 3000
+
+volumes:
+  pgdata:
+  node_modules:
+  next_cache:
+  pnpm_store:
