@@ -80,7 +80,7 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
       }
 
       const seeds: Snapshot["seeds"] = {};
-      for (const r of seedRows) (seeds[r.stageId] ??= []).push({ seed: r.seed, teamId: r.teamId, label: r.label });
+      for (const r of seedRows) (seeds[r.stageId] ??= []).push({ seed: r.seed, teamId: r.teamId, label: r.label, slot: r.slot ?? null });
 
       return {
         rev: t.revision,
@@ -113,6 +113,8 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           sourceStageId: s.type === "pool" ? null : (s.config as BracketStageConfig | SwissStageConfig).sourceStageId,
           rounds: s.type === "swiss" ? (s.config as SwissStageConfig).rounds : null,
           byes: s.type === "swiss" ? ((s.config as SwissStageConfig).byes ?? []) : [],
+          entry: s.type === "bracket" ? (s.config as BracketStageConfig).entry : null,
+          seeding: s.type === "bracket" ? ((s.config as BracketStageConfig).seeding ?? "ranked") : null,
         })),
         pools: snapPools,
         matches: matchRows.map((m) => ({

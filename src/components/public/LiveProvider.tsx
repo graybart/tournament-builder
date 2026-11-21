@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Snapshot } from "@/lib/snapshot";
+import { SNAPSHOT_VERSION, type Snapshot } from "@/lib/snapshot";
 import { View } from "@/lib/publicView";
 
 interface Live {
@@ -83,7 +83,7 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
         if (!r.ok) throw new Error(String(r.status));
         const { rev } = (await r.json()) as { rev: number };
         if (rev !== revRef.current) {
-          const s = await fetch(`/api/t/${encodeURIComponent(slug)}/snapshot?rev=${rev}`);
+          const s = await fetch(`/api/t/${encodeURIComponent(slug)}/snapshot?rev=${rev}&v=${SNAPSHOT_VERSION}`);
           if (!s.ok) throw new Error(String(s.status));
           const next = (await s.json()) as Snapshot;
           if (next.rev >= revRef.current) {

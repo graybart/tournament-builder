@@ -1,5 +1,8 @@
-import { HomeView } from "@/components/public/HomeView";
+import type { Metadata } from "next";
+import { TeamsView } from "@/components/public/TeamsView";
+
+export const metadata: Metadata = { title: "Teams" };
 
 export default function Page() {
-  return <HomeView />;
+  return <TeamsView />;
 }

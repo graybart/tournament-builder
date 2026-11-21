@@ -1,7 +1,10 @@
 // The public snapshot: everything the public site shows, in one JSON document per revision.
 // Pure types and helpers only — safe to import from client components.
 import type { StandingRow } from "@/engine/standings";
-import type { MatchFormat, SetScore, SlotSource } from "@/engine/types";
+import type { BracketSlot, MatchFormat, SetScore, SlotSource } from "@/engine/types";
+
+/** Bump when the snapshot's shape changes, so CDN-cached copies of the old shape aren't reused. */
+export const SNAPSHOT_VERSION = 2;
 
 export interface SnapMatch {
   id: number;
@@ -44,6 +47,17 @@ export interface SnapStage {
   /** Swiss: rounds planned and byes per round. */
   rounds: number | null;
   byes: (number | null)[];
+  /** Bracket: which places qualify, and how lines are filled. */
+  entry: { from: number; to: number; bestOfNext?: number } | null;
+  seeding: "fixed" | "ranked" | null;
+}
+
+export interface SnapSeed {
+  seed: number;
+  teamId: number | null;
+  label: string;
+  /** Fixed brackets: the finishing place this line is tied to. */
+  slot: BracketSlot | null;
 }
 
 export interface SnapPool {
@@ -82,7 +96,7 @@ export interface Snapshot {
   stages: SnapStage[];
   pools: SnapPool[];
   matches: SnapMatch[];
-  seeds: Record<number, { seed: number; teamId: number | null; label: string }[]>;
+  seeds: Record<number, SnapSeed[]>;
   swiss: Record<number, StandingRow[]>;
 }
 

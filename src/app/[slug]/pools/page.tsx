@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { PoolsView } from "@/components/public/PoolsView";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Pools" };
-
-export default function Page() {
-  return <PoolsView />;
+// Older link: pools now live under Divisions.
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+  redirect(`/${(await params).slug}/divisions`);
 }

@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { CourtsView } from "@/components/public/CourtsView";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Courts" };
-
-export default function Page() {
-  return <CourtsView />;
+// Older link: the court list is now the Grid.
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+  redirect(`/${(await params).slug}/grid`);
 }

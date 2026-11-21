@@ -4,7 +4,46 @@ import { roundName } from "@/engine/bracket";
 import { matchResult } from "@/engine/score";
 import { ordinal } from "@/engine/seeding";
 import type { SlotSource } from "@/engine/types";
-import { toDate, type Snapshot, type SnapMatch, type SnapStage } from "./snapshot";
+import { formatDayTime, formatTime } from "./time";
+import { toDate, type Snapshot, type SnapMatch, type SnapPool, type SnapStage } from "./snapshot";
+
+/** A team's record across final matches. */
+export interface TeamRecord {
+  wins: number;
+  losses: number;
+  splits: number;
+  setsWon: number;
+  setsLost: number;
+  pointsFor: number;
+  pointsAgainst: number;
+}
+
+/** Where finishing in a given place of a pool leads. */
+export interface PlaceFuture {
+  place: number;
+  /** "Gold", "Silver", "Swiss", or null when the team is done. */
+  stage: SnapStage | null;
+  /** The first match that place plays, when the line is fixed. */
+  match: SnapMatch | null;
+  /** Opponent text for that match ("2nd Pool C", "Winner of M31", a team). */
+  opponent: string | null;
+  /** Short explanation ("as one of the best 3rd-place teams", "seeded by record"). */
+  note: string | null;
+}
+
+/** One "round" of a division: stages at the same depth (pool play, then brackets…). */
+export interface DivisionRound {
+  index: number;
+  label: string;
+  stages: SnapStage[];
+}
+
+export interface DivisionStandingRow {
+  teamId: number;
+  /** Final standing once the team's last stage is done; null while pending. */
+  finish: number | null;
+  record: TeamRecord;
+}
 
 export const UPDATED_WINDOW_MS = 15 * 60_000;
 
@@ -201,6 +240,253 @@ export class View {
     return this.snap.matches
       .filter((m) => this.isUpdated(m))
       .sort((x, y) => (toDate(y.changedAt)?.getTime() ?? 0) - (toDate(x.changedAt)?.getTime() ?? 0));
+  }
+
+  // ---------- divisions ----------
+
+  get multi() {
+    return this.snap.tournament.multiDivision && this.snap.divisions.length > 1;
+  }
+
+  division(id: number | null | undefined) {
+    return this.snap.divisions.find((d) => d.id === id) ?? null;
+  }
+
+  divisionCode(id: number | null | undefined) {
+    const d = this.division(id);
+    return d ? d.code || d.name : "";
+  }
+
+  divisionOfTeam(teamId: number) {
+    return this.division(this.teamById.get(teamId)?.divisionId);
+  }
+
+  divisionOfMatch(m: SnapMatch) {
+    return this.division(this.stageById.get(m.stageId)?.divisionId);
+  }
+
+  teamsOfDivision(divisionId: number) {
+    return this.snap.teams.filter((t) => t.divisionId === divisionId);
+  }
+
+  stagesOfDivision(divisionId: number) {
+    return this.snap.stages.filter((s) => s.divisionId === divisionId).sort((a, b) => a.order - b.order || a.id - b.id);
+  }
+
+  poolsOfStage(stageId: number): SnapPool[] {
+    return this.snap.pools.filter((p) => p.stageId === stageId);
+  }
+
+  /** Pool play, then whatever it feeds (Swiss or brackets), then brackets fed by Swiss. */
+  roundsOfDivision(divisionId: number): DivisionRound[] {
+    const stages = this.stagesOfDivision(divisionId);
+    const { level } = stageGraph(this.snap.stages.map((s) => ({ id: s.id, sourceStageId: s.sourceStageId })));
+    const byLevel = new Map<number, SnapStage[]>();
+    for (const s of stages) {
+      const l = level.get(s.id) ?? 0;
+      byLevel.set(l, [...(byLevel.get(l) ?? []), s]);
+    }
+    return [...byLevel.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, list], i) => {
+        const kind = list.every((s) => s.type === "pool") ? "Pools" : list.every((s) => s.type === "swiss") ? "Swiss" : "Brackets";
+        const start = this.firstStart(this.snap.matches.filter((m) => list.some((s) => s.id === m.stageId)));
+        const day = start && this.multiDay ? `, ${new Intl.DateTimeFormat("en-US", { timeZone: this.tz, weekday: "short" }).format(start)}` : "";
+        return { index: i, label: `R${i + 1} ${kind}${day}`, stages: list };
+      });
+  }
+
+  get multiDay() {
+    return this.snap.tournament.startDate !== this.snap.tournament.endDate;
+  }
+
+  /** "Sat 2:30 PM" on multi-day events, "2:30 PM" otherwise. */
+  when(d: Date | null): string {
+    if (!d) return "TBD";
+    return this.multiDay ? formatDayTime(d, this.tz) : formatTime(d, this.tz);
+  }
+
+  firstStart(list: SnapMatch[]): Date | null {
+    let best: Date | null = null;
+    for (const m of list) {
+      const d = this.startOf(m);
+      if (d && (!best || d < best)) best = d;
+    }
+    return best;
+  }
+
+  /** Courts a set of matches is on, in court order. */
+  courtsOf(list: SnapMatch[]) {
+    const ids = new Set(list.map((m) => m.courtId).filter((c): c is number => c !== null));
+    return this.snap.courts.filter((c) => ids.has(c.id));
+  }
+
+  poolMatches(poolId: number) {
+    return this.sorted(this.snap.matches.filter((m) => m.poolId === poolId));
+  }
+
+  stageMatches(stageId: number) {
+    return this.sorted(this.snap.matches.filter((m) => m.stageId === stageId));
+  }
+
+  /** End of a match: actual end, else start + the usual match length. */
+  endOf(m: SnapMatch): Date | null {
+    const e = toDate(m.end);
+    if (e) return e;
+    const s = this.startOf(m);
+    return s ? new Date(s.getTime() + this.snap.tournament.minutesPerMatch * 60_000) : null;
+  }
+
+  streamOf(m: SnapMatch): string | null {
+    return m.stream || (m.courtId ? (this.courtById.get(m.courtId)?.stream ?? null) : null) || null;
+  }
+
+  formatText(stageId: number): string {
+    const f = this.stageById.get(stageId)?.format;
+    if (!f) return "";
+    const pts = [...new Set(f.targets.slice(0, f.sets))].join("/");
+    return f.mode === "best_of" ? `Best of ${f.sets} (${pts})` : `${f.sets} set${f.sets > 1 ? "s" : ""} to ${pts}`;
+  }
+
+  // ---------- records ----------
+
+  recordOf(teamId: number, matchesIn?: SnapMatch[]): TeamRecord {
+    const r: TeamRecord = { wins: 0, losses: 0, splits: 0, setsWon: 0, setsLost: 0, pointsFor: 0, pointsAgainst: 0 };
+    for (const m of matchesIn ?? this.snap.matches) {
+      if (m.status !== "final" || (m.a !== teamId && m.b !== teamId) || !m.sets.length) continue;
+      const stage = this.stageById.get(m.stageId);
+      if (!stage) continue;
+      const res = matchResult(m.sets, stage.format);
+      const isA = m.a === teamId;
+      r.setsWon += isA ? res.setsA : res.setsB;
+      r.setsLost += isA ? res.setsB : res.setsA;
+      for (const x of m.sets) {
+        r.pointsFor += isA ? x.a : x.b;
+        r.pointsAgainst += isA ? x.b : x.a;
+      }
+      if (!res.winner) r.splits++;
+      else if ((res.winner === "A") === isA) r.wins++;
+      else r.losses++;
+    }
+    return r;
+  }
+
+  /** Next match a team plays and next match it works (not yet final). */
+  nextDuties(teamId: number): { play: SnapMatch | null; work: SnapMatch | null } {
+    const open = this.teamDuties(teamId).filter((d) => d.m.status !== "final");
+    return { play: open.find((d) => d.role === "play")?.m ?? null, work: open.find((d) => d.role === "work")?.m ?? null };
+  }
+
+  // ---------- futures ----------
+
+  /** What each finishing place of a pool leads to. */
+  placeFutures(poolId: number): PlaceFuture[] {
+    const pool = this.poolById.get(poolId);
+    if (!pool) return [];
+    const out: PlaceFuture[] = [];
+    const brackets = this.snap.stages
+      .filter((s) => s.sourceStageId === pool.stageId)
+      .sort((a, b) => a.order - b.order || a.id - b.id);
+    for (let place = 1; place <= pool.teamIds.length; place++) {
+      let f: PlaceFuture = { place, stage: null, match: null, opponent: null, note: null };
+      for (const s of brackets) {
+        if (s.type === "swiss") {
+          f = { place, stage: s, match: null, opponent: null, note: "Swiss rounds" };
+          break;
+        }
+        const seeds = this.snap.seeds[s.id] ?? [];
+        const fixed = seeds.find((x) => x.slot?.kind === "place" && x.slot.poolId === poolId && x.slot.place === place);
+        if (fixed) {
+          const m = this.matchOfSeed(s.id, fixed.seed);
+          f = { place, stage: s, match: m, opponent: m ? this.opponentOfSeed(m, fixed.seed) : null, note: null };
+          break;
+        }
+        const e = s.entry;
+        if (!e) continue;
+        if (s.seeding !== "fixed" && place >= e.from && place <= e.to) {
+          f = { place, stage: s, match: null, opponent: null, note: "seeded by record across pools" };
+          break;
+        }
+        if (e.bestOfNext && place === e.to + 1) {
+          f = { place, stage: s, match: null, opponent: null, note: `if among the best ${e.bestOfNext} ${ordinal(place)}-place teams` };
+          break;
+        }
+      }
+      out.push(f);
+    }
+    return out;
+  }
+
+  /** First match a seed line plays in a bracket. */
+  matchOfSeed(stageId: number, seed: number): SnapMatch | null {
+    return (
+      this.snap.matches
+        .filter((m) => m.stageId === stageId)
+        .sort((a, b) => a.round - b.round)
+        .find((m) => [m.aSrc, m.bSrc].some((x) => x?.kind === "seed" && x.seed === seed)) ?? null
+    );
+  }
+
+  private opponentOfSeed(m: SnapMatch, seed: number): string {
+    const side = m.aSrc?.kind === "seed" && m.aSrc.seed === seed ? "b" : "a";
+    return this.slotName(m, side).name;
+  }
+
+  // ---------- final standings ----------
+
+  /** Finishing places within one bracket once it's complete (ties share a place). */
+  bracketFinish(stageId: number): Map<number, number> | null {
+    const ms = this.snap.matches.filter((m) => m.stageId === stageId);
+    const s = this.stageById.get(stageId);
+    if (!s || !ms.length || ms.some((m) => m.status !== "final")) return null;
+    const total = Math.max(...ms.map((m) => m.round));
+    const out = new Map<number, number>();
+    const winnerOf = (m: SnapMatch) => {
+      const r = matchResult(m.sets, s.format);
+      return r.winner === "A" ? m.a : r.winner === "B" ? m.b : null;
+    };
+    const third = ms.find((m) => isThirdPlace(m, total));
+    for (const m of ms) {
+      if (!m.a || !m.b) continue;
+      const w = winnerOf(m);
+      const l = w === m.a ? m.b : m.a;
+      if (m === third) {
+        if (w) out.set(w, 3);
+        out.set(l, 4);
+      } else if (m.round === total) {
+        if (w) out.set(w, 1);
+        out.set(l, 2);
+      } else if (!(third && m.round === total - 1)) {
+        out.set(l, 2 ** (total - m.round) + 1);
+      }
+    }
+    // Teams in the bracket who never played (none in practice) keep no place.
+    return out;
+  }
+
+  /** Division standings: final place once brackets are done, plus each team's overall record. */
+  divisionStandings(divisionId: number): DivisionStandingRow[] {
+    const teams = this.teamsOfDivision(divisionId);
+    const finish = new Map<number, number>();
+    let offset = 0;
+    const brackets = this.stagesOfDivision(divisionId).filter((s) => s.type === "bracket");
+    for (const b of brackets) {
+      const size = this.snap.seeds[b.id]?.length ?? 0;
+      const f = this.bracketFinish(b.id);
+      if (f) for (const [t, p] of f) if (!finish.has(t)) finish.set(t, p + offset);
+      offset += size;
+    }
+    const rows = teams.map((t) => ({ teamId: t.id, finish: finish.get(t.id) ?? null, record: this.recordOf(t.id) }));
+    const pct = (r: TeamRecord) => (r.wins + r.losses + r.splits ? (r.wins + r.splits / 2) / (r.wins + r.losses + r.splits) : 0);
+    const ptPct = (r: TeamRecord) => (r.pointsFor + r.pointsAgainst ? r.pointsFor / (r.pointsFor + r.pointsAgainst) : 0);
+    return rows.sort(
+      (a, b) =>
+        (a.finish ?? 1e9) - (b.finish ?? 1e9) ||
+        pct(b.record) - pct(a.record) ||
+        b.record.setsWon - b.record.setsLost - (a.record.setsWon - a.record.setsLost) ||
+        ptPct(b.record) - ptPct(a.record) ||
+        this.teamName(a.teamId).localeCompare(this.teamName(b.teamId)),
+    );
   }
 
   placeText(teamId: number): string | null {

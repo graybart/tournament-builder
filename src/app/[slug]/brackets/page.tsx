@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { BracketsView } from "@/components/public/BracketsView";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Brackets" };
-
-export default function Page() {
-  return <BracketsView />;
+// Older link: brackets now live under Divisions.
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+  redirect(`/${(await params).slug}/divisions`);
 }

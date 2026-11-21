@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getPublicSnapshot } from "@/db/public";
 import { LiveProvider } from "@/components/public/LiveProvider";
-import { PublicNav } from "@/components/public/PublicNav";
-import { StaleBanner } from "@/components/public/StaleBanner";
+import { PublicHeader, TabBar } from "@/components/public/PublicNav";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +18,9 @@ export default async function PublicLayout({ children, params }: { children: Rea
   if (!snap) notFound();
   return (
     <LiveProvider initial={snap}>
-      <StaleBanner />
-      <PublicNav slug={snap.tournament.slug} name={snap.tournament.name} />
-      <main className="mx-auto max-w-3xl px-4 py-5">{children}</main>
+      <PublicHeader />
+      <main className="mx-auto w-full max-w-5xl px-4 pt-4 pb-28">{children}</main>
+      <TabBar />
     </LiveProvider>
   );
 }
