@@ -114,3 +114,87 @@ describe("public View", () => {
     expect(isThirdPlace({ round: 3, aSrc: { kind: "winner", matchId: 1 }, bSrc: { kind: "winner", matchId: 2 } }, 3)).toBe(false);
   });
 });
+
+describe("public View: divisions, futures and final standings", () => {
+  const pool = [
+    match({ id: 1, a: 1, b: 2, queue: 0, status: "final", sets: [{ a: 25, b: 20 }, { a: 25, b: 20 }] }),
+    match({ id: 2, a: 3, b: 4, queue: 1 }),
+  ];
+  // 4-team bracket with a third-place match: semis 10, 11; final 12; third 13.
+  const sf = (id: number, s1: number, s2: number, o: Partial<SnapMatch> = {}) =>
+    match({ id, stageId: 2, poolId: null, round: 1, pos: id - 10, aSrc: { kind: "seed", seed: s1 }, bSrc: { kind: "seed", seed: s2 }, courtId: 200, ...o });
+  const bracket = (done: boolean): SnapMatch[] => {
+    const fin = done ? { status: "final" as const, sets: [{ a: 25, b: 10 }, { a: 25, b: 10 }] } : {};
+    return [
+      sf(10, 1, 4, { a: 1, b: 4, ...fin }),
+      sf(11, 2, 3, { a: 2, b: 3, ...fin }),
+      match({ id: 12, stageId: 2, poolId: null, round: 2, pos: 0, a: done ? 1 : null, b: done ? 2 : null, aSrc: { kind: "winner", matchId: 10 }, bSrc: { kind: "winner", matchId: 11 }, ...fin }),
+      match({ id: 13, stageId: 2, poolId: null, round: 2, pos: 1, a: done ? 4 : null, b: done ? 3 : null, aSrc: { kind: "loser", matchId: 10 }, bSrc: { kind: "loser", matchId: 11 }, ...fin }),
+    ];
+  };
+  const seeds = {
+    2: [1, 2, 3, 4].map((seed) => ({
+      seed,
+      teamId: seed,
+      label: `${seed === 1 || seed === 4 ? 1 : 2}${seed === 1 || seed === 4 ? "st" : "nd"} Pool A`,
+      slot: { kind: "place" as const, poolId: 10, place: seed === 1 ? 1 : seed === 2 ? 2 : seed === 3 ? 3 : 4 },
+    })),
+  };
+
+  it("says where each pool place goes, with the actual first match for fixed lines", () => {
+    const v = new View(snap([...pool, ...bracket(false)], { seeds }), new Date(T(0)));
+    const f = v.placeFutures(10);
+    expect(f.map((x) => [x.place, x.stage?.name, x.match?.id])).toEqual([
+      [1, "Gold", 10],
+      [2, "Gold", 11],
+      [3, "Gold", 11],
+      [4, "Gold", 10],
+    ]);
+    expect(f[0]!.opponent).toBe("Team 4"); // seed 4 is already known
+  });
+
+  it("finishing places come from a completed bracket, including the third-place match", () => {
+    const v = new View(snap([...pool, ...bracket(true)], { seeds }), new Date(T(0)));
+    expect([...v.bracketFinish(2)!.entries()].sort()).toEqual([
+      [1, 1],
+      [2, 2],
+      [3, 4],
+      [4, 3],
+    ]);
+    expect(v.divisionStandings(1).map((r) => [r.teamId, r.finish])).toEqual([
+      [1, 1],
+      [2, 2],
+      [4, 3],
+      [3, 4],
+    ]);
+  });
+
+  it("final standings stay pending until the bracket is done", () => {
+    const v = new View(snap([...pool, ...bracket(false)], { seeds }), new Date(T(0)));
+    expect(v.bracketFinish(2)).toBeNull();
+    expect(v.divisionStandings(1).every((r) => r.finish === null)).toBe(true);
+  });
+
+  it("records count every final match, including splits", () => {
+    const split = match({ id: 20, a: 1, b: 3, status: "final", sets: [{ a: 25, b: 20 }, { a: 20, b: 25 }] });
+    const v = new View(snap([...pool, split]), new Date(T(0)));
+    expect(v.recordOf(1)).toMatchObject({ wins: 1, losses: 0, splits: 1, setsWon: 3, setsLost: 1, pointsFor: 95, pointsAgainst: 85 });
+  });
+
+  it("groups a division's stages into rounds: pools, then brackets", () => {
+    const v = new View(snap([...pool, ...bracket(false)], { seeds }), new Date(T(0)));
+    expect(v.roundsOfDivision(1).map((r) => [r.label, r.stages.map((s) => s.id)])).toEqual([
+      ["R1 Pools", [1]],
+      ["R2 Brackets", [2]],
+    ]);
+  });
+
+  it("uses a match's own stream link before its court's", () => {
+    const m1 = match({ id: 30, stream: "https://a.example" });
+    const m2 = match({ id: 31, courtId: 100 });
+    const s = snap([m1, m2], { courts: [{ id: 100, name: "Court 1", stream: "https://court.example" }] });
+    const v = new View(s, new Date(T(0)));
+    expect(v.streamOf(m1)).toBe("https://a.example");
+    expect(v.streamOf(m2)).toBe("https://court.example");
+  });
+});

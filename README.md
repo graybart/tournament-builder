@@ -13,14 +13,14 @@ TypeScript, Tailwind, Drizzle ORM, and Postgres (Neon). Deploys to Vercel.
 | d | Swiss rounds, bracket seeding and display | ✅ |
 | e | Public team, pool, and court views | ✅ |
 | 1 | Divisions, fixed bracket slots, stream links, About page data | ✅ |
-| 2 | Public site in the Otto layout (GT colors) | ⏳ |
-| 3 | Admin restyle to match | ⏳ |
-| 4 | Full tests and deploy guide | ⏳ |
+| 2 | Public site in the Otto layout (GT colors) | ✅ |
+| 3 | Admin restyle to match | ✅ |
+| 4 | Full tests and deploy guide | ✅ |
 
 ## Requirements
 
 - Node 20+
-- pnpm (run `corepack enable` once to get it)
+- pnpm: `npm install -g pnpm` (or `brew install pnpm` on a Mac)
 - A Postgres database: a free [Neon](https://neon.tech) project, or local Postgres
 
 ## Environment variables
@@ -48,8 +48,9 @@ pnpm dev                     # http://localhost:3000
 Other scripts:
 
 ```bash
-pnpm test         # unit tests (pure engine logic + auth)
+pnpm test         # unit tests (see Testing below)
 pnpm lint         # TypeScript type check
+pnpm smoke        # check a running site: every public page, the live API, admin lock
 pnpm db:generate  # create a new migration after editing src/db/schema.ts
 pnpm db:studio    # browse the database
 pnpm db:seed --format pool-swiss-bracket   # demo with a Swiss stage
@@ -126,37 +127,110 @@ pnpm db:seed --divisions                   # two divisions: Men's (22 teams, Cou
 
 ## How the public site works
 
-- **Pages** (no login), at `/<tournament-link-name>`: home (live now, my teams, recently corrected scores), Find my
-  team (search + ★ follow, saved on that phone), team page (next match, full schedule incl. work duties, pool
-  standings, bracket path with "if they win"), pools, courts (now/next per court + all-courts grid with
-  filters), and brackets (round tabs on phones, Swiss standings and rounds).
+Laid out like Otto/AES, in Georgia Tech navy and gold, at `/<tournament-link-name>` (no login). A tab bar
+at the bottom of the screen:
+
+- **Favorites:** teams you starred (saved on that phone). Each opens to Schedule, Results and Future tabs.
+- **Teams** (the home page): search; clubs expand to their teams; each team card shows its division, pool and
+  place, record (match W-L, sets, point %), and when it next plays and works. Tap a team for its schedule
+  inline (the team's name stays pinned while you scroll), or star a whole club.
+- **Divisions** (called **Schedule** when there's only one division): rounds ("R1 Pools", "R2 Brackets");
+  a card per pool or bracket with start time, format, courts and standings; plus Teams and Standings tabs.
+  Standings show every team's record and its final place once the brackets finish.
+- **Pool page:** standings (match W-L, set W-L, point %), schedule with work teams, results, and **Future**:
+  where 1st, 2nd, 3rd… go next — with fixed bracket slots that's the actual match, time, court and opponent.
+- **Bracket page:** a tree with connecting lines, scrolling sideways, a "Set scores" toggle, full screen, and
+  previous/next bracket buttons. Projected brackets are labeled until pool play is final.
+- **Grid:** courts down the side, time across the top, each match placed at its time. Filter by day,
+  division or team; zoom between 15- and 45-minute columns; a red line marks now. Each match's ⋮ menu links
+  to the teams, its pool or bracket, the court, and the stream when there is one.
+- **More:** About Event (logo, dates, venue with a map link, and your About text) and Online Streaming
+  (shown only when a court or match has a stream link).
+
+Behind the scenes:
+
 - **Live updates without hammering the server:** each open page polls `/api/t/<slug>/rev` (a ~50-byte response,
   cached at the CDN for 5 s) every 12 s while the page is visible, slowing to 20–30 s when nothing changes and
   stopping when the phone is locked or the tab is hidden. Only when the revision changes does it download
-  `/api/t/<slug>/snapshot?rev=N` (all public data, ~5 KB gzipped), which is cached forever per revision.
+  `/api/t/<slug>/snapshot?rev=N` (all public data), which is cached forever per revision.
 - **Times are re-estimated on the phone** every 30 s from the court queues, so a court that's running late
   shows later "~" times without anyone editing the schedule.
-- **Staleness is obvious:** a bar at the top always says when the last change was and when the page last
-  checked. It turns amber if updates fail or nothing has been confirmed for the "stale after" minutes set on
-  Settings, and red when the phone is offline or much later.
-- **Bracket times** follow stage dependencies: brackets fed by pool play start when pool play ends and run side
-  by side (Gold and Silver interleave on courts); a Swiss-fed bracket shows "TBD" until every Swiss round is
-  paired.
+- **Staleness is obvious:** the header shows a green "Live" dot. If updates fail or nothing has been confirmed
+  for the "stale after" minutes set on Settings, an amber bar appears; red when the phone is offline.
+
+## Testing
+
+```bash
+pnpm test                 # ~125 unit tests: engine, public views, bracket layout, auth, time zones
+pnpm lint                 # type check
+pnpm smoke                # against http://localhost:3000 (run `pnpm build && pnpm start` first)
+pnpm smoke https://your-app.vercel.app   # after a deploy
+```
+
+**Database tests** run the real scheduling, scoring and bracket code against Postgres. They're skipped unless
+you point them at a throwaway database (never the real one — they create and roll back data):
+
+```bash
+createdb tourney_test     # or make a separate Neon branch
+TEST_DATABASE_URL=postgresql://localhost:5432/tourney_test pnpm test
+```
+
+They cover: two divisions kept on their own courts with no double-bookings, a second division queued after the
+first on shared courts, fixed bracket slots (no same-pool first-round matches; lines fill from final pool
+standings), and score corrections moving teams in a bracket that hasn't started.
+
+**Before an event**, a good dress rehearsal is `pnpm db:seed --divisions --played 3` locally (or on a Neon
+branch), then walk the public site on your phone while entering scores from a laptop.
+
+## Deploying (Vercel + Neon)
+
+One-time setup:
+
+1. **Database:** in [Neon](https://console.neon.tech), create a project. On the project dashboard click
+   **Connect**, turn on **Connection pooling**, and copy the connection string (its host contains `-pooler`).
+2. **Create the tables in Neon** from your computer: put that string in `.env.local` as `DATABASE_URL`, then
+   run `pnpm db:migrate`. (Optional: `pnpm db:seed --divisions` to try it with demo data. Delete the demo in
+   Admin before the real event, or just make your real tournament active.)
+3. **Vercel:** at [vercel.com/new](https://vercel.com/new), import the GitHub repo. Framework: Next.js (detected).
+   Before deploying, add three **Environment Variables**: `DATABASE_URL` (the pooled Neon string),
+   `ADMIN_PASSWORD`, and `SESSION_SECRET` (`openssl rand -base64 32`). Click **Deploy**.
+4. **Check it:** `pnpm smoke https://<your-project>.vercel.app`, then open `/admin`, sign in, and create or
+   activate your tournament. The public link is `https://<your-project>.vercel.app/` (it goes to the active
+   tournament).
+
+Updating later:
+
+- Pushing to `main` redeploys automatically.
+- **When a change includes a new file in `drizzle/`** (a database migration), run `pnpm db:migrate` against
+  Neon (with the Neon `DATABASE_URL` in `.env.local`) **before** pushing, so the new code finds the new columns.
+  Migrations only add things, so the old site keeps working in the meantime.
+- Changing `SESSION_SECRET` signs everyone out of Admin; changing `ADMIN_PASSWORD` takes effect on next sign-in.
+
+Event day:
+
+- Settings → **Stale after** controls when phones show the amber "having trouble updating" bar.
+- Neon keeps a short restore history (longer on paid plans): if something goes badly wrong, the **Restore** page in the Neon console can roll
+  the database back to a moment before the mistake (it restores everything, so use it as a last resort — the
+  Schedule tab's Undo and the score Log are the everyday fixes).
+- Venue wifi struggles with hundreds of phones: pages are small and data is cached at Vercel's edge, so the
+  database sees only a few requests every 5 seconds no matter how many people are watching.
 
 ## Project layout
 
 ```
 src/
   app/
-    [slug]/              public event pages (phase e)
+    [slug]/              public event pages (Teams, Favorites, Divisions, Grid, More…)
+    api/t/[slug]/        live-update endpoints (rev, snapshot)
     admin/login/         organizer sign-in
     admin/(authed)/      all signed-in organizer screens
   engine/                pure, unit-tested tournament logic (no DB)
   db/                    Drizzle schema, client, queries
-  lib/                   auth (signed cookie via Web Crypto), helpers
+  components/public/     public site UI (client components fed by one live snapshot)
+  lib/                   auth (signed cookie via Web Crypto), public view helpers, bracket layout
   proxy.ts               redirects signed-out visitors away from /admin
-scripts/                 migrate and seed
+scripts/                 migrate, seed, smoke test
 drizzle/                 SQL migrations
 ```
 
-Every write bumps `tournaments.revision`. Public pages will poll it to know when data changed.
+Every write bumps `tournaments.revision`; public pages poll it to know when data changed.
