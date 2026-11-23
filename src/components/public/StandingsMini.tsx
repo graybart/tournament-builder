@@ -17,33 +17,43 @@ export function StandingsMini({
   caption,
   highlightTeamId,
   showSplits,
+  bleed = 4,
 }: {
   view: View;
   rows: StandingRow[];
   caption: string;
   highlightTeamId?: number;
   showSplits?: boolean;
+  /** Horizontal padding of the card around the table; row highlights stretch to its edges. */
+  bleed?: 4 | 6;
 }) {
+  // Static class names so Tailwind sees them.
+  const out = bleed === 4 ? "-mx-4" : "-mx-6";
+  const first = bleed === 4 ? "pl-4" : "pl-6";
+  const last = bleed === 4 ? "pr-4" : "pr-6";
+  // Before a team has played, everyone is level — that isn't a tie to flag yet.
+  const tied = (r: StandingRow) => r.unresolved && r.played > 0;
   const notes = rows.filter((r) => r.tieNotes.length);
   return (
     <div className="flex flex-col gap-2">
+      <div className={out}>
       <Table className="table-fixed">
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="w-8 pl-0">#</TableHead>
+            <TableHead className={cn("w-12", first)}>#</TableHead>
             <TableHead>Team</TableHead>
             <TableHead className="w-17 text-center">Match</TableHead>
             <TableHead className="w-12 text-center">Set</TableHead>
-            <TableHead className="w-15 pr-0 text-right">Pt %</TableHead>
+            <TableHead className={cn("w-21 text-right", last)}>Pt %</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map((r) => (
-            <TableRow key={r.teamId} className={cn(r.teamId === highlightTeamId && "bg-gold-soft/60 font-semibold", r.unresolved && "bg-warning/10")}>
-              <TableCell className="pl-0 font-bold tabular-nums">
+            <TableRow key={r.teamId} className={cn(r.teamId === highlightTeamId && "bg-gold-soft/60 font-semibold", tied(r) && "bg-warning/10")}>
+              <TableCell className={cn("font-bold tabular-nums", first)}>
                 {r.played ? r.rank : "–"}
-                {r.unresolved ? "*" : ""}
+                {tied(r) ? "*" : ""}
               </TableCell>
               <TableCell className="leading-tight font-semibold break-words whitespace-normal">
                 <TeamLink view={view} id={r.teamId}>
@@ -57,12 +67,13 @@ export function StandingsMini({
               <TableCell className="text-center tabular-nums">
                 {r.setsWon}-{r.setsLost}
               </TableCell>
-              <TableCell className="pr-0 text-right tabular-nums">{pct(r.pointsFor, r.pointsAgainst)}</TableCell>
+              <TableCell className={cn("text-right tabular-nums", last)}>{pct(r.pointsFor, r.pointsAgainst)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
-      {rows.some((r) => r.unresolved) && <p className="text-xs text-muted-foreground">* Still tied — organizers will decide the order.</p>}
+      </div>
+      {rows.some(tied) && <p className="text-xs text-muted-foreground">* Still tied — organizers will decide the order.</p>}
       {notes.length > 0 && (
         <Collapsible>
           <CollapsibleTrigger className="group flex min-h-9 items-center gap-1 text-sm font-semibold text-link">

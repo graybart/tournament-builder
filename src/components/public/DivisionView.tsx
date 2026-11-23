@@ -242,7 +242,7 @@ function PoolCard({ view, poolId, expanded }: { view: View; poolId: number; expa
         />
       }
     >
-      <StandingsMini view={view} rows={p.standings} caption={`${p.name} standings`} showSplits={view.stageById.get(p.stageId)?.format.mode === "fixed_sets"} />
+      <StandingsMini bleed={4} view={view} rows={p.standings} caption={`${p.name} standings`} showSplits={view.stageById.get(p.stageId)?.format.mode === "fixed_sets"} />
     </CardShell>
   );
 }
@@ -279,7 +279,7 @@ function StageCard({ view, stage, expanded }: { view: View; stage: SnapStage; ex
       }
     >
       {swiss ? (
-        <StandingsMini view={view} rows={view.snap.swiss[stage.id] ?? []} caption={`${stage.name} standings`} showSplits={stage.format.mode === "fixed_sets"} />
+        <StandingsMini bleed={4} view={view} rows={view.snap.swiss[stage.id] ?? []} caption={`${stage.name} standings`} showSplits={stage.format.mode === "fixed_sets"} />
       ) : (
         <ol className="divide-y text-sm">
           {seeds.map((s) => (
