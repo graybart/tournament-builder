@@ -1,5 +1,6 @@
 "use server";
 
+import { clubMismatches } from "@/lib/clubCheck";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
@@ -125,42 +126,6 @@ export async function updatePublicSite(formData: FormData) {
     } else await bump(tx, t.id);
   });
   done(`${path}#public-site`, "Public site settings saved.");
-}
-
-export async function updatePoolStage(formData: FormData) {
-  const t = await ctx(formData);
-  const path = `/admin/t/${t.id}`;
-  const { stage } = await formDivision(formData, t.id, path);
-  if (!stage) done(path, "No pool stage found.", "error");
-
-  const mode = str(formData.get("mode")) === "best_of" ? "best_of" : "fixed_sets";
-  const sets = clamp(intOr(formData.get("sets"), mode === "best_of" ? 3 : 2), 1, 7);
-  const targets = str(formData.get("targets"))
-    .split(/[,\s]+/)
-    .map(Number)
-    .filter((n) => Number.isInteger(n) && n > 0 && n <= 99);
-  if (targets.length === 0) done(path, "Enter at least one set target, e.g. 25,25,15.", "error");
-  if (mode === "best_of" && sets % 2 === 0) done(path, "Best-of needs an odd number of sets.", "error");
-  const matchFormat: MatchFormat = { mode, sets, targets, winBy: clamp(intOr(formData.get("winBy"), 2), 1, 5) };
-
-  const validKeys = Object.keys(TIEBREAKER_LABELS) as TiebreakerKey[];
-  const tiebreakers = str(formData.get("tiebreakers"))
-    .split(",")
-    .filter((k): k is TiebreakerKey => validKeys.includes(k as TiebreakerKey));
-  if (tiebreakers.length === 0) done(path, "Choose at least one tiebreaker.", "error");
-
-  const roundRobin = str(formData.get("roundRobin")) === "partial" ? "partial" : "full";
-  const config: PoolStageConfig = {
-    roundRobin,
-    ...(roundRobin === "partial" ? { matchesPerTeam: clamp(intOr(formData.get("matchesPerTeam"), 3), 1, 20) } : {}),
-    tiebreakers: [...new Set(tiebreakers)],
-  };
-
-  await db.transaction(async (tx) => {
-    await tx.update(stages).set({ matchFormat, config }).where(eq(stages.id, stage.id));
-    await bump(tx, t.id);
-  });
-  done(path, "Pool play format saved.");
 }
 
 /** Only http(s) links are kept; anything else becomes empty. */
@@ -454,6 +419,13 @@ export async function importTeams(formData: FormData) {
     await bump(tx, t.id);
   });
 
+  // Clubs that don't match the team name ("Auburn A" under "Anderson") are usually paste slips.
+  const all = await db.select({ name: teams.name, club: teams.club }).from(teams).where(eq(teams.tournamentId, t.id));
+  const freshNames = new Set(rows.map((r) => r.name.toLowerCase()));
+  for (const [i, club] of clubMismatches(all)) {
+    const x = all[i]!;
+    if (freshNames.has(x.name.toLowerCase())) warnings.push(`${x.name} is listed under club "${x.club}" — similar teams are in "${club}".`);
+  }
   const parts = [`Imported ${added} team${added === 1 ? "" : "s"}`];
   if (skipped) parts.push(`${skipped} already existed`);
   if (warnings.length) parts.push(warnings.slice(0, 5).join(" ") + (warnings.length > 5 ? " …" : ""));
@@ -461,96 +433,6 @@ export async function importTeams(formData: FormData) {
 }
 
 // ---------- pools ----------
-
-export async function addPool(formData: FormData) {
-  const t = await ctx(formData);
-  const path = `/admin/t/${t.id}/pools`;
-  const { stage } = await formDivision(formData, t.id, path);
-  if (!stage) done(path, "No pool stage found.", "error");
-  const existing = await db.select().from(pools).where(eq(pools.stageId, stage.id));
-  const name = str(formData.get("name")) || `Pool ${poolName(existing.length)}`;
-  await db.transaction(async (tx) => {
-    await tx.insert(pools).values({ stageId: stage.id, name, sortOrder: existing.length });
-    await bump(tx, t.id);
-  });
-  done(path, `Added ${name}.`);
-}
-
-export async function renamePool(formData: FormData) {
-  const t = await ctx(formData);
-  const path = `/admin/t/${t.id}/pools`;
-  const name = str(formData.get("name"));
-  if (!name) done(path, "Pool name can't be empty.", "error");
-  await db.transaction(async (tx) => {
-    await tx.update(pools).set({ name }).where(eq(pools.id, intOr(formData.get("poolId"), 0)));
-    await bump(tx, t.id);
-  });
-  done(path, `Renamed to ${name}.`);
-}
-
-export async function deletePool(formData: FormData) {
-  const t = await ctx(formData);
-  const path = `/admin/t/${t.id}/pools`;
-  const poolId = intOr(formData.get("poolId"), 0);
-  const [members] = await db.select({ n: sql<number>`count(*)::int` }).from(poolTeams).where(eq(poolTeams.poolId, poolId));
-  if ((members?.n ?? 0) > 0) done(path, "Move the teams out of this pool before deleting it.", "error");
-  await db.transaction(async (tx) => {
-    await tx.delete(pools).where(eq(pools.id, poolId));
-    await bump(tx, t.id);
-  });
-  done(path, "Pool deleted.");
-}
-
-export async function moveTeam(formData: FormData) {
-  const t = await ctx(formData);
-  const path = `/admin/t/${t.id}/pools`;
-  const teamId = intOr(formData.get("teamId"), 0);
-  const toPoolId = intOr(formData.get("toPoolId"), 0); // 0 = unassigned
-  const [team] = await db.select().from(teams).where(and(eq(teams.id, teamId), eq(teams.tournamentId, t.id)));
-  if (!team) done(path, "Team not found.", "error");
-  const stage = await poolStageOf(db, t.id, team.divisionId);
-  if (!stage) done(path, "No pool stage found.", "error");
-  if (await poolScheduleExists(stage.id)) done(path, LOCKED_MSG, "error");
-
-  await db.transaction(async (tx) => {
-    const stagePoolIds = (await tx.select({ id: pools.id }).from(pools).where(eq(pools.stageId, stage.id))).map((p) => p.id);
-    if (stagePoolIds.length) {
-      await tx.delete(poolTeams).where(and(eq(poolTeams.teamId, teamId), inArray(poolTeams.poolId, stagePoolIds)));
-    }
-    if (toPoolId && stagePoolIds.includes(toPoolId)) {
-      const [pos] = await tx.select({ m: max(poolTeams.position) }).from(poolTeams).where(eq(poolTeams.poolId, toPoolId));
-      await tx.insert(poolTeams).values({ poolId: toPoolId, teamId, position: (pos?.m ?? -1) + 1 });
-    }
-    await bump(tx, t.id);
-  });
-  done(path, "Team moved.");
-}
-
-export async function redistributeTeams(formData: FormData) {
-  const t = await ctx(formData);
-  const path = `/admin/t/${t.id}/pools`;
-  const { div, stage } = await formDivision(formData, t.id, path);
-  if (!stage) done(path, "No pool stage found.", "error");
-  if (await poolScheduleExists(stage.id)) done(path, LOCKED_MSG, "error");
-
-  await db.transaction(async (tx) => {
-    const poolList = await tx.select().from(pools).where(eq(pools.stageId, stage.id)).orderBy(asc(pools.sortOrder), asc(pools.id));
-    if (poolList.length === 0) return;
-    const roster = await tx
-      .select()
-      .from(teams)
-      .where(and(eq(teams.tournamentId, t.id), eq(teams.divisionId, div.id)))
-      .orderBy(asc(teams.id));
-    await tx.delete(poolTeams).where(inArray(poolTeams.poolId, poolList.map((p) => p.id)));
-    const sizes = poolSizes(roster.length, poolList.length);
-    const links = snakeDistribute(orderBySeed(roster), sizes).flatMap((members, p) =>
-      members.map((team, position) => ({ poolId: poolList[p]!.id, teamId: team.id, position })),
-    );
-    if (links.length) await tx.insert(poolTeams).values(links);
-    await bump(tx, t.id);
-  });
-  done(path, "Teams re-distributed by seed (snake).");
-}
 
 export interface TeamEdit {
   id: number;

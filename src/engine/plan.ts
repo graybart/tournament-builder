@@ -429,8 +429,35 @@ export function checkPlan(plan: FormatPlan, ctx: { seeds: number; teams: { id: n
     slots.forEach((s, i) => use(s, `${b.name} ${b.kind === "bracket" ? `line ${i + 1}` : `team ${i + 1}`}`));
     for (const s of slots) if ("block" in s && !blockOf(plan, s.block)) issues.push({ level: "error", block: b.id, message: `${b.name} uses a stage that no longer exists.` });
   }
+  // Sources used more than once, grouped by the stages that share them ("Seeds 1–16 are used in Swiss and Pools").
+  const clash = new Map<string, Src[]>();
   for (const [k, where] of used) {
-    if (where.length > 1) issues.push({ level: "error", block: null, message: `${srcLabel(JSON.parse(k) as Src, plan, name)} is used ${where.length} times (${where.join(", ")}).` });
+    if (where.length < 2) continue;
+    const stagesKey = [...new Set(where.map((w) => w.replace(/ (line|team) \d+$/, "")))].join(" and ");
+    const key = where.length === new Set(where).size && stagesKey.includes(" and ") ? stagesKey : `${stagesKey} (twice)`;
+    clash.set(key, [...(clash.get(key) ?? []), JSON.parse(k) as Src]);
+  }
+  for (const [where, srcs] of clash) {
+    const seeds = srcs.filter((x): x is Extract<Src, { kind: "seed" }> => x.kind === "seed").map((x) => x.seed);
+    const others = srcs.filter((x) => x.kind !== "seed").map((x) => srcLabel(x, plan, name));
+    const what = [seeds.length ? `Seed${seeds.length > 1 ? "s" : ""} ${compactRange(seeds)}` : "", ...others].filter(Boolean).join(", ");
+    const plural = srcs.length > 1;
+    issues.push({ level: "error", block: null, message: `${what} ${plural ? "are" : "is"} used in ${where}. Each team source can only fill one slot.` });
+  }
+  // Stage rounds that aren't in any round of the day.
+  const placed = new Set(plan.phases.flatMap((ph) => ph.items.map((i) => `${i.block}:${i.round ?? 0}`)));
+  for (const b of plan.blocks) {
+    const keys = b.kind === "swiss" ? b.rounds.map((_, i) => `${b.id}:${i + 1}`) : [`${b.id}:0`];
+    const missing = keys.filter((k) => !placed.has(k));
+    if (missing.length)
+      issues.push({
+        level: "warning",
+        block: b.id,
+        message:
+          b.kind === "swiss"
+            ? `${b.name} round${missing.length > 1 ? "s" : ""} ${missing.map((k) => k.split(":")[1]).join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} in a round of the day yet.`
+            : `${b.name} isn't in a round of the day yet.`,
+      });
   }
   // Every seeded team should enter somewhere.
   const missingSeeds = Array.from({ length: ctx.seeds }, (_, i) => i + 1).filter((s) => !used.has(srcKey({ kind: "seed", seed: s })));
@@ -539,4 +566,54 @@ export function swissMatchOptions(b: PlanSwiss, round: number, wave: number): { 
     });
   });
   return out;
+}
+
+// ---------- templates ----------
+
+/** Walk a plan's JSON, rewriting team sources and court ids. Returns a copy. */
+function mapPlan(plan: FormatPlan, team: (s: { kind: "team"; teamId: number }) => unknown, court: (id: number) => number | null): FormatPlan {
+  const walk = (v: unknown, key?: string): unknown => {
+    if (Array.isArray(v)) {
+      if (key === "courtIds") return v.map((x) => (typeof x === "number" ? court(x) : x)).filter((x) => x !== null);
+      return v.map((x) => walk(x));
+    }
+    if (v && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      if (o.kind === "team" && typeof o.teamId === "number") return team(o as { kind: "team"; teamId: number });
+      return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, k === "courtId" && typeof x === "number" ? court(x) : walk(x, k)]));
+    }
+    return v;
+  };
+  return walk(plan) as FormatPlan;
+}
+
+/**
+ * A plan ready to save as a template: specific teams become their seeds (a template is for
+ * next year's teams), courts are kept by position. `unseeded` counts teams that had no seed.
+ */
+export function toTemplate(plan: FormatPlan, seedOf: (teamId: number) => number | null, courtOrder: number[]): { plan: FormatPlan; courtIds: number[]; unseeded: number } {
+  let unseeded = 0;
+  const out = mapPlan(
+    plan,
+    (s) => {
+      const seed = seedOf(s.teamId);
+      if (seed) return { kind: "seed", seed };
+      unseeded++;
+      return { kind: "seed", seed: 0 };
+    },
+    (id) => id,
+  );
+  return { plan: out, courtIds: courtOrder, unseeded };
+}
+
+/** A template's plan for this tournament: its courts mapped by position onto `courts`. */
+export function fromTemplate(plan: FormatPlan, savedCourts: number[], courts: number[]): FormatPlan {
+  return mapPlan(
+    plan,
+    (s) => s,
+    (id) => {
+      const i = savedCourts.indexOf(id);
+      return i >= 0 && i < courts.length ? courts[i]! : null;
+    },
+  );
 }

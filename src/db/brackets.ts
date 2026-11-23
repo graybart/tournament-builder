@@ -236,10 +236,13 @@ export async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: numb
   await recomputeEstimates(tx, tournamentId);
 }
 
+/** The next free match number, past every used and reserved (undrawn Swiss) number. */
 export async function nextMatchNumber(tx: Tx, tournamentId: number) {
-  const ids = (await stagesOf(tx, tournamentId)).map((s) => s.id);
+  const all = await stagesOf(tx, tournamentId);
+  const ids = all.map((s) => s.id);
   const [r] = ids.length ? await tx.select({ n: max(matches.number) }).from(matches).where(inArray(matches.stageId, ids)) : [{ n: 0 }];
-  return (r?.n ?? 0) + 1;
+  const held = all.flatMap((s) => (s.type === "swiss" ? Object.values((s.config as SwissStageConfig).reservedNumbers ?? {}).flat() : []));
+  return Math.max(r?.n ?? 0, ...held) + 1;
 }
 
 // ---------- brackets ----------

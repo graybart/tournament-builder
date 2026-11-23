@@ -53,14 +53,15 @@ export async function PoolStandings({ tid }: { tid: number }) {
               )}
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              {rows.some((r) => r.unresolved) && (
+              {/* Ties only matter once the pool is done; mid-pool every 0–0 team looks "tied". */}
+              {total > 0 && completed === total && rows.some((r) => r.unresolved) && (
                 <Alert variant="warning">
                   <TriangleAlert />
                   <AlertDescription className="text-foreground">Unbreakable tie — set the order by hand before seeding brackets.</AlertDescription>
                 </Alert>
               )}
               <StandingsTable rows={rows} nameOf={nameOf} caption={`${pool.name} standings`} showSplits={showSplits} />
-              <OverrideEditor tid={t.id} poolId={pool.id} poolName={pool.name} teams={rows.map((r) => ({ id: r.teamId, name: nameOf(r.teamId) }))} overridden={overridden} />
+              {(overridden || (total > 0 && completed === total)) && <OverrideEditor tid={t.id} poolId={pool.id} poolName={pool.name} teams={rows.map((r) => ({ id: r.teamId, name: nameOf(r.teamId) }))} overridden={overridden} />}
             </CardContent>
           </Card>
         ))}

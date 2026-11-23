@@ -52,6 +52,19 @@ describe("estimateQueue", () => {
     expect(est.get(2)!.start).toEqual(at(70));
   });
 
+  it("ignores a real start hours away from the plan (a score entered the night before)", () => {
+    const est = estimateQueue(
+      [
+        { id: 1, status: "live", actualStart: at(-12 * 60), stageStart: T0 },
+        { id: 2, status: "scheduled", stageStart: T0 },
+      ],
+      50,
+      at(-12 * 60 + 5),
+    );
+    expect(est.get(1)!.start).toEqual(at(0));
+    expect(est.get(2)!.start).toEqual(at(50));
+  });
+
   it("with `now`, an unstarted match is never estimated in the past", () => {
     const est = estimateQueue([{ id: 1, status: "scheduled", stageStart: T0 }], 50, at(20));
     expect(est.get(1)!.start).toEqual(at(20));

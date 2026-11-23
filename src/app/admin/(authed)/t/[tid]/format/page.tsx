@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { ExternalLink, TriangleAlert } from "lucide-react";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { divisions, matches } from "@/db/schema";
+import { divisions, formatTemplates, matches } from "@/db/schema";
 import { getFormatView } from "@/db/formatView";
 import { getSiteSettings } from "@/db/site";
 import { getDivisionContext } from "@/lib/division";
@@ -10,6 +10,9 @@ import { EMPTY_PLAN, type FormatPlan } from "@/engine/plan";
 import { Flash } from "@/components/Flash";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SubmitButton } from "@/components/SubmitButton";
+import { resetDivisionForm } from "./actions";
 import { Builder } from "./Builder";
 import { BracketLive, PoolsLive, SwissLive, bracketAlert, swissAlert } from "./live";
 import { PoolStandings } from "./PoolStandings";
@@ -27,9 +30,21 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
   const divTeams = v.teams.map((x) => ({ id: x.id, name: x.name }));
   const seeds = v.teams.filter((x) => x.seed).length;
   const stageIds = v.stages.map((s) => s.id);
-  const scored = stageIds.length
-    ? (await db.select({ id: matches.id }).from(matches).where(and(inArray(matches.stageId, stageIds), or(sql`${matches.status} <> 'scheduled'`, sql`jsonb_array_length(${matches.sets}) > 0`))).limit(1)).length > 0
-    : false;
+  // The first scored match locks the builder; name it so the organizer can find it.
+  const [lockMatch] = stageIds.length
+    ? await db
+        .select({ id: matches.id, number: matches.number, stageId: matches.stageId, status: matches.status })
+        .from(matches)
+        .where(and(inArray(matches.stageId, stageIds), or(sql`${matches.status} <> 'scheduled'`, sql`jsonb_array_length(${matches.sets}) > 0`)))
+        .orderBy(matches.number)
+        .limit(1)
+    : [];
+  const scored = !!lockMatch;
+  const templates = (await db.select({ id: formatTemplates.id, name: formatTemplates.name, at: formatTemplates.createdAt }).from(formatTemplates).orderBy(formatTemplates.name)).map((x) => ({
+    id: x.id,
+    name: x.name,
+    savedAt: x.at.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: t.timezone }),
+  }));
   const nameOf = (id: number | null) => (id ? (v.allTeams.find((x) => x.id === id)?.name ?? "?") : "TBD");
   const hasStages = v.stages.some((s) => s.type !== "pool") || v.matches.length > 0;
 
@@ -66,6 +81,15 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
       };
   }
   const alerts = Object.entries(live).filter(([, x]) => x.alert);
+  // Stages the current plan doesn't know about (built from an older plan, or before the builder).
+  const planIds = new Set(((div?.formatPlan as FormatPlan | null)?.blocks ?? []).map((b) => b.id));
+  const orphans = v.stages.filter((s) => {
+    const n = v.matches.filter((m) => m.stageId === s.id).length;
+    if (s.type === "pool" && n === 0) return false;
+    const id = blockFor(s);
+    return !id || !planIds.has(id);
+  });
+  const lockStage = lockMatch ? v.stages.find((s) => s.id === lockMatch.stageId) : undefined;
   const blockName = (id: string) => (div?.formatPlan as FormatPlan | null)?.blocks.find((b) => b.id === id)?.name ?? "Stage";
   const standings = dctx.current ? `/${t.slug}/divisions/${dctx.current.id}` : `/${t.slug}`;
 
@@ -103,6 +127,43 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
         </Alert>
       )}
 
+      {(orphans.length > 0 || scored) && (orphans.length > 0 || !(div?.formatPlan as FormatPlan | null)?.blocks.length) && (
+        <Alert variant="warning">
+          <TriangleAlert />
+          <AlertDescription className="flex flex-col gap-2 text-foreground">
+            {orphans.length > 0 && (
+              <p>
+                <strong>Built stages that aren&rsquo;t in this plan:</strong>{" "}
+                {orphans.map((s) => `${s.name} (${v.matches.filter((m) => m.stageId === s.id).length} matches)`).join(", ")}. The builder can&rsquo;t edit them.
+              </p>
+            )}
+            {lockMatch && (
+              <p>
+                The builder is locked because match #{lockMatch.number}
+                {lockStage ? ` (${lockStage.name})` : ""} is {lockMatch.status === "scheduled" ? "partly scored" : lockMatch.status}.{" "}
+                <a href={`/admin/t/${t.id}/scores`} className="font-semibold text-link underline-offset-2 hover:underline">
+                  Open Scores
+                </a>{" "}
+                to clear test scores, or start the division over:
+              </p>
+            )}
+            <form action={resetDivisionForm} className="flex flex-wrap items-end gap-2">
+              <input type="hidden" name="tid" value={t.id} />
+              <input type="hidden" name="div" value={v.divisionId} />
+              <label className="flex flex-col gap-1 text-sm">
+                <span>
+                  Type <strong>RESET</strong> to delete every Swiss, bracket and pool match in this division, scores included
+                </span>
+                <Input name="confirm" autoComplete="off" className="h-9 w-40 bg-background" aria-label="Type RESET to confirm" />
+              </label>
+              <SubmitButton variant="outline-destructive" size="sm" pendingText="Resetting…">
+                Start division over
+              </SubmitButton>
+            </form>
+          </AlertDescription>
+        </Alert>
+      )}
+
       <Builder
         key={JSON.stringify(div?.formatPlan ?? null)}
         tid={t.id}
@@ -111,6 +172,8 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
         built={div?.formatBuilt ?? null}
         hasStages={hasStages}
         locked={scored}
+        templates={templates}
+        lockedBy={lockMatch ? `Match #${lockMatch.number}${lockStage ? ` (${lockStage.name})` : ""}` : null}
         ctx={{ courts: courtRows, teams: divTeams, seeds, defaultMinutes: (await getSiteSettings(db)).defaultMatchMinutes, seedNames: Object.fromEntries(v.teams.filter((x) => x.seed).map((x) => [x.seed!, x.name])) }}
         live={live}
         openBlock={sp.open ?? null}

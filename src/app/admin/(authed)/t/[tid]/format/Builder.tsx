@@ -19,7 +19,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { describeFormat } from "@/lib/formats";
+import { describeFormat, describeStageFormat } from "@/lib/formats";
+import { roundName } from "@/engine/bracket";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -49,6 +50,8 @@ import {
   seedRange,
   srcLabel,
   swissGroups,
+  waveGroupsOf,
+  bracketRoundCount,
   teamEdges,
   type FormatPlan,
   type PlanBlock,
@@ -58,6 +61,7 @@ import {
 import { BlockEditor, type EditorCtx } from "./BlockEditor";
 import { GridView } from "./GridView";
 import { buildPlanAction, savePlanAction } from "./actions";
+import { TemplatesMenu, type TemplateRow } from "./Templates";
 
 type View = "rounds" | "canvas" | "grid";
 const VIEW_KEY = "tb-format-view";
@@ -70,6 +74,9 @@ export interface BuilderProps {
   /** The division already has stages from before the builder (or from another plan). */
   hasStages: boolean;
   locked: boolean;
+  /** Which match locks it, e.g. "Match #12 (Pool Play)". */
+  lockedBy?: string | null;
+  templates?: TemplateRow[];
   ctx: EditorCtx;
   /** Running-the-day controls for built stages, by plan block id (draws, ties, bracket lines). */
   live?: Record<string, { node: React.ReactNode; alert?: string }>;
@@ -108,10 +115,15 @@ export function newBlock(kind: PlanBlock["kind"], plan: FormatPlan, seeds: numbe
       name: n("Swiss"),
       teams: seedRange(1, count),
       format: BO3,
-      eliminateAtLosses: null,
+      // Three rounds where 0-2 teams stop: the usual record-group Swiss.
+      eliminateAtLosses: 2,
       avoidRematches: true,
       ranking: { mode: "tiers", tiebreakers: ["pointDiff", "setPct"], separateFinalOpponents: false },
-      rounds: [{ pairing: "fold", format: null, waves: [{ label: "1A", start: null, courtIds: [], refs: { kind: "none" } }] }],
+      rounds: [
+        { pairing: "fold", format: null, waves: [{ label: "1A", start: null, courtIds: [], refs: { kind: "none" } }] },
+        { pairing: "draw", format: null, waves: ["2A", "2B"].map((label) => ({ label, start: null, courtIds: [], refs: { kind: "none" as const } })) },
+        { pairing: "draw", format: null, waves: ["3A", "3B"].map((label) => ({ label, start: null, courtIds: [], refs: { kind: "none" as const } })) },
+      ],
     };
   }
   return {
@@ -129,6 +141,30 @@ export function newBlock(kind: PlanBlock["kind"], plan: FormatPlan, seeds: numbe
   };
 }
 
+/**
+ * Put any Swiss round that isn't in a round of the day into the round after the previous one
+ * (adding rounds of the day as needed), so later Swiss rounds never sit unplaced.
+ */
+export function placeSwissRounds(plan: FormatPlan, blockId: string): FormatPlan {
+  const b = plan.blocks.find((x) => x.id === blockId);
+  if (!b || b.kind !== "swiss") return plan;
+  let phases = plan.phases.map((ph) => ({ ...ph, items: [...ph.items] }));
+  const phaseOf = (round: number) => phases.findIndex((ph) => ph.items.some((i) => i.block === b.id && (i.round ?? 1) === round));
+  for (let r = 1; r <= b.rounds.length; r++) {
+    if (phaseOf(r) >= 0) continue;
+    const prev = r > 1 ? phaseOf(r - 1) : -1;
+    let at = prev + 1;
+    if (at >= phases.length) {
+      phases = [...phases, { id: newId("ph"), name: `Round ${phases.length + 1}`, items: [] }];
+      at = phases.length - 1;
+    }
+    phases[at]!.items.push({ block: b.id, round: r });
+  }
+  // Rounds that no longer exist come off the board.
+  phases = phases.map((ph) => ({ ...ph, items: ph.items.filter((i) => i.block !== b.id || (i.round ?? 1) <= b.rounds.length) }));
+  return { ...plan, phases };
+}
+
 /** "Seeds 1–16", "Swiss 1st–8th", or the first few labels. */
 export function teamsSummary(srcs: Src[], plan: FormatPlan, teamName: (id: number) => string): string {
   if (!srcs.length) return "No teams yet";
@@ -137,7 +173,7 @@ export function teamsSummary(srcs: Src[], plan: FormatPlan, teamName: (id: numbe
   return labels.length > 4 ? `${labels.slice(0, 3).join(", ")} +${labels.length - 3} more` : labels.join(", ");
 }
 
-export function Builder({ tid, divisionId, initial, built, hasStages, locked, ctx, live = {}, openBlock = null, openTab = null }: BuilderProps) {
+export function Builder({ tid, divisionId, initial, built, hasStages, locked, lockedBy = null, templates = [], ctx, live = {}, openBlock = null, openTab = null }: BuilderProps) {
   const router = useRouter();
   const [plan, setPlan] = useState<FormatPlan>(initial);
   const [saved, setSaved] = useState(JSON.stringify(initial));
@@ -179,7 +215,7 @@ export function Builder({ tid, divisionId, initial, built, hasStages, locked, ct
   const errors = issues.filter((i) => i.level === "error");
 
   const update = (fn: (p: FormatPlan) => FormatPlan) => setPlan((p) => fn(structuredClone(p)));
-  const setBlock = (b: PlanBlock) => update((p) => ({ ...p, blocks: p.blocks.map((x) => (x.id === b.id ? b : x)) }));
+  const setBlock = (b: PlanBlock) => update((p) => placeSwissRounds({ ...p, blocks: p.blocks.map((x) => (x.id === b.id ? b : x)) }, b.id));
   const removeBlock = (id: string) => {
     update((p) => ({
       ...p,
@@ -197,7 +233,8 @@ export function Builder({ tid, divisionId, initial, built, hasStages, locked, ct
         target = newId("ph");
         phases = [...phases, { id: target, name: `Round ${phases.length + 1}`, items: [] }];
       }
-      return { ...p, blocks: [...p.blocks, b], phases: phases.map((ph) => (ph.id === target ? { ...ph, items: [...ph.items, kind === "swiss" ? { block: b.id, round: 1 } : { block: b.id }] } : ph)) };
+      const next = { ...p, blocks: [...p.blocks, b], phases: phases.map((ph) => (ph.id === target ? { ...ph, items: [...ph.items, kind === "swiss" ? { block: b.id, round: 1 } : { block: b.id }] } : ph)) };
+      return placeSwissRounds(next, b.id);
     });
     setEditing(b.id);
   };
@@ -241,7 +278,18 @@ export function Builder({ tid, divisionId, initial, built, hasStages, locked, ct
         <span className="text-sm text-muted-foreground">
           {dirty ? <span className="font-semibold text-warning">Unsaved changes</span> : isBuilt ? "Built — this is what’s on the schedule" : built || hasStages ? "Saved draft — not built yet" : "Saved draft"}
         </span>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
+          <TemplatesMenu
+            tid={tid}
+            divisionId={divisionId}
+            plan={plan}
+            templates={templates}
+            hasDraft={plan.blocks.length > 0}
+            onLoad={(p) => {
+              setEditing(null);
+              setPlan(p);
+            }}
+          />
           <Button type="button" variant="outline" size="sm" onClick={save} disabled={pending || !dirty}>
             {pending ? <Loader2 className="animate-spin" /> : <Save />} Save draft
           </Button>
@@ -254,7 +302,7 @@ export function Builder({ tid, divisionId, initial, built, hasStages, locked, ct
       {locked && (
         <p className="flex items-start gap-2 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-          Matches in this division have scores, so the format can’t be rebuilt. Move matches and change times on the Schedule tab; set Swiss draws below.
+          {lockedBy ? `${lockedBy} has a score` : "Matches in this division have scores"}, so the format can’t be rebuilt (if those are test scores, clear them on the Scores tab). Move matches and change times on the Schedule tab; set Swiss draws below.
         </p>
       )}
 
@@ -381,7 +429,7 @@ function ItemBody({ plan, item, teamName, courts }: { plan: FormatPlan; item: Pl
     const r = item.round ?? 1;
     const round = b.rounds[r - 1];
     if (!round) return <span className="text-sm text-destructive">This Swiss has no round {r}.</span>;
-    const groups = r === 1 ? null : swissGroups(b, r);
+    const groups = r === 1 ? null : waveGroupsOf(b, r);
     const out = r === b.rounds.length ? `Out: final order 1–${b.teams.length}` : null;
     const eliminated = b.eliminateAtLosses && r > 1 ? swissGroups({ ...b, eliminateAtLosses: null }, r).filter((g) => g.losses >= b.eliminateAtLosses!) : [];
     return (
@@ -397,11 +445,7 @@ function ItemBody({ plan, item, teamName, courts }: { plan: FormatPlan; item: Pl
               <Badge variant="outline" className="mr-1">
                 {w.label}
               </Badge>
-              {groups ? (
-                <>
-                  {groups[Math.min(i, groups.length - 1)]?.wins}-{groups[Math.min(i, groups.length - 1)]?.losses} group ·{" "}
-                </>
-              ) : null}
+              {groups ? <>{(groups[i] ?? []).map((g) => `${g.wins}-${g.losses}`).join(" + ") || "no"} group ·{" "}</> : null}
               <span className="text-muted-foreground">
                 {w.start ?? "time?"} · {w.courtIds.length ? cn_(w.courtIds) : "courts?"}
               </span>
@@ -423,6 +467,12 @@ function ItemBody({ plan, item, teamName, courts }: { plan: FormatPlan; item: Pl
       <span>
         {b.lines.length} lines · {ms.length} matches{b.roundsToPlay ? ` · first ${b.roundsToPlay} round${b.roundsToPlay > 1 ? "s" : ""} only` : ""}
         {b.guard ? " · rematch guard" : ""}
+      </span>
+      <span className="text-muted-foreground">
+        {describeStageFormat(
+          b.format,
+          Array.from({ length: bracketRoundCount(b) }, (_, i) => ({ name: roundName(i + 1, bracketRoundCount(b)).replace("Quarterfinals", "QF").replace("Semifinals", "SF"), format: b.roundFormats[i] })),
+        )}
       </span>
       <span className="text-muted-foreground">{b.rounds[0]?.start ?? "Time not set"}</span>
     </div>

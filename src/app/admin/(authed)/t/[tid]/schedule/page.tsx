@@ -8,6 +8,7 @@ import { db, type Tx } from "@/db/client";
 import { latestSnapshot } from "@/db/snapshots";
 import { defaultStageStart } from "@/db/schedule";
 import { getSiteSettings } from "@/db/site";
+import { projectedSides } from "@/db/format";
 import { formatTime, utcToZonedInput, zonedDate } from "@/lib/time";
 import { ScheduleBoard, type BoardMatch } from "./ScheduleBoard";
 import { clearScheduleForm, generateScheduleForm, renumberForm, setStageStartForm } from "./actions";
@@ -50,6 +51,9 @@ export default async function SchedulePage({
   const stageName = new Map(stages.map((s) => [s.id, `${prefix(s.id)}${s.name}`]));
   const defaultCourts = division?.courtIds?.length ? division.courtIds : courts.map((c) => c.id);
   const site = await getSiteSettings(db);
+  // Bracket teams that only reflect current standings (not settled yet).
+  const projected = await db.transaction((tx) => projectedSides(tx as unknown as Tx, t.id));
+  const realTeam = (m: { id: number }, side: "a" | "b", id: number | null) => (projected.get(m.id)?.[side] ? null : id);
   const dur = (m: { minutes: number | null }) => (m.minutes ?? site.defaultMatchMinutes) * 60_000;
 
   const conflicts = findConflicts(
@@ -58,8 +62,9 @@ export default async function SchedulePage({
       number: m.number,
       courtId: m.courtId,
       queueOrder: m.queueOrder,
-      teamAId: m.teamAId,
-      teamBId: m.teamBId,
+      // Projected bracket teams aren't real yet, so they can't clash.
+      teamAId: realTeam(m, "a", m.teamAId),
+      teamBId: realTeam(m, "b", m.teamBId),
       workTeamId: m.workTeamId,
       // Played matches use their real times; the rest use estimates.
       start: m.actualStart ?? m.estStart,
@@ -117,6 +122,8 @@ export default async function SchedulePage({
         teamAId: m.teamAId,
         teamBId: m.teamBId,
         workTeamId: m.workTeamId,
+        projectedA: !!projected.get(m.id)?.a,
+        projectedB: !!projected.get(m.id)?.b,
         teamA: m.teamAId ? (teamName.get(m.teamAId) ?? "?") : "TBD",
         teamB: m.teamBId ? (teamName.get(m.teamBId) ?? "?") : "TBD",
         work: m.workTeamId ? (teamName.get(m.workTeamId) ?? null) : null,
@@ -153,10 +160,10 @@ export default async function SchedulePage({
       <Section
         title={
           <>
-            {multi && division ? `${division.name} pool schedule` : "Pool schedule"}
-            {poolMatches.length > 0 && (
+            {multi && division ? `${division.name} schedule` : "Schedule"}
+            {matches.length > 0 && (
               <Badge variant="secondary" className="ml-2 align-middle">
-                {poolMatches.length} matches
+                {matches.length} matches{poolMatches.length > 0 && poolMatches.length !== matches.length ? ` · ${poolMatches.length} pool` : ""}
               </Badge>
             )}
           </>
@@ -168,7 +175,9 @@ export default async function SchedulePage({
               can move anything afterward. {divisionPools.length} pools · about {site.defaultMatchMinutes} min per match. Pool membership locks once the schedule exists.
               {multi && " Courts already used by another division’s pool play get these matches after theirs."}
             </>
-          ) : undefined
+          ) : (
+            <>Pool matches are generated here; Swiss and bracket matches come from the Tournament Builder. Removing pool matches leaves Swiss and bracket matches alone.</>
+          )
         }
       >
         {StartForm}
@@ -203,10 +212,10 @@ export default async function SchedulePage({
                 variant="outline-destructive"
                 size="sm"
                 pendingText="Clearing…"
-                confirm="Delete every pool match in this division? Only possible before any scores are entered."
+                confirm="Delete every pool-play match in this division so you can regenerate it? Swiss and bracket matches stay. Only possible before any scores are entered."
                 confirmLabel="Clear schedule"
               >
-                {multi && division ? `Clear ${divisionCode(division)} pool schedule` : "Clear pool schedule"}
+                {multi && division ? `Remove ${divisionCode(division)} pool matches` : "Remove pool matches"}
               </SubmitButton>
             </form>
           </div>

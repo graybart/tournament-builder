@@ -1,9 +1,10 @@
 // View helpers for the public site, computed from a Snapshot. Pure and client-safe.
+import { describeStageFormat } from "./formats";
 import { estimateSchedule, stageGraph, type Estimate } from "@/engine/queue";
 import { roundName } from "@/engine/bracket";
 import { matchResult } from "@/engine/score";
 import { ordinal } from "@/engine/seeding";
-import type { SlotSource } from "@/engine/types";
+import type { MatchFormat, SlotSource } from "@/engine/types";
 import { formatDayTime, formatTime } from "./time";
 import { toDate, type Snapshot, type SnapMatch, type SnapPool, type SnapStage } from "./snapshot";
 
@@ -90,7 +91,8 @@ export class View {
 
   /** Best known start: actual for started matches, live estimate otherwise. */
   startOf(m: SnapMatch): Date | null {
-    if (!m.start && this.timesUnknown.has(m.stageId)) return null;
+    // After an unfinished Swiss, times are only known for matches the organizer gave a start time.
+    if (!m.start && !m.notBefore && this.timesUnknown.has(m.stageId)) return null;
     return toDate(m.start) ?? this.times.get(m.id)?.start ?? toDate(m.est);
   }
 
@@ -352,10 +354,21 @@ export class View {
   }
 
   formatText(stageId: number): string {
-    const f = this.stageById.get(stageId)?.format;
+    const st = this.stageById.get(stageId);
+    const f = st?.format;
     if (!f) return "";
-    const pts = [...new Set(f.targets.slice(0, f.sets))].join("/");
-    return f.mode === "best_of" ? `Best of ${f.sets} (${pts})` : `${f.sets} set${f.sets > 1 ? "s" : ""} to ${pts}`;
+    const short = (x: MatchFormat) => {
+      const pts = [...new Set(x.targets.slice(0, x.sets))].join("/");
+      return x.mode === "best_of" ? (x.sets === 1 ? `1 set to ${x.targets[0] ?? 25}` : `Best of ${x.sets} (${pts})`) : `${x.sets} set${x.sets > 1 ? "s" : ""} to ${pts}`;
+    };
+    // Rounds whose matches use their own scoring (e.g. single-set quarterfinals).
+    const own = this.snap.matches.filter((m) => m.stageId === stageId);
+    const rounds = [...new Set(own.map((m) => m.round))].sort((a, b) => a - b).map((r) => {
+      const ms = own.filter((m) => m.round === r);
+      const name = st.type === "bracket" ? this.roundLabel(ms[0]!).replace("Quarterfinals", "QF").replace("Semifinals", "SF") : `R${r}`;
+      return { name, format: ms.find((m) => m.fmt)?.fmt ?? null };
+    });
+    return describeStageFormat(f, rounds, short);
   }
 
   // ---------- records ----------

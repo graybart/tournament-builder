@@ -10,6 +10,7 @@ import type { BracketSlot, BracketStageConfig, PoolStageConfig, SlotSource, Swis
 
 type MatchRow = typeof matches.$inferSelect;
 import { zonedToUtc } from "@/lib/time";
+import { waveMatchCounts, type FormatPlan, type PlanSwiss } from "@/engine/plan";
 
 export class ScheduleError extends Error {}
 
@@ -484,18 +485,71 @@ export async function updateMatchDetails(tx: Tx, tournamentId: number, matchId: 
 }
 
 /** Renumber all matches M1..Mn in estimated time order (then court order). */
+/**
+ * Number every match in time order (then court order). Swiss rounds that aren't drawn yet get
+ * numbers reserved at their planned wave times, so a later draw slots in without renumbering
+ * the day ("M14" stays M14 on printed sheets). Reservations live on the Swiss stage config.
+ */
 export async function renumberMatches(tx: Tx, tournamentId: number) {
-  const stageIds = await stageIdsOf(tx, tournamentId);
-  if (!stageIds.length) return;
+  const all = await tx.select().from(stages).innerJoin(divisions, eq(divisions.id, stages.divisionId)).where(eq(divisions.tournamentId, tournamentId));
+  if (!all.length) return;
+  const [t] = await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId));
+  const courtRows = await tx.select({ id: courts.id, sortOrder: courts.sortOrder }).from(courts).where(eq(courts.tournamentId, tournamentId));
+  const courtOrder = new Map(courtRows.map((c) => [c.id, c.sortOrder]));
   const rows = await tx
-    .select({ id: matches.id, number: matches.number })
+    .select({ id: matches.id, number: matches.number, stageId: matches.stageId, round: matches.round, estStart: matches.estStart, courtId: matches.courtId })
     .from(matches)
-    .leftJoin(courts, eq(courts.id, matches.courtId))
-    .where(inArray(matches.stageId, stageIds))
-    .orderBy(sql`${matches.estStart} asc nulls last`, sql`${courts.sortOrder} asc nulls last`, asc(matches.id));
-  for (let i = 0; i < rows.length; i++) {
-    if (rows[i]!.number !== i + 1) await tx.update(matches).set({ number: i + 1 }).where(eq(matches.id, rows[i]!.id));
+    .where(inArray(matches.stageId, all.map((x) => x.stages.id)));
+
+  type Entry = { at: number; court: number; tie: number; match?: number; reserve?: { stageId: number; key: string } };
+  const entries: Entry[] = rows.map((m) => ({ at: m.estStart?.getTime() ?? Infinity, court: m.courtId ? (courtOrder.get(m.courtId) ?? 999) : 999, tie: m.id, match: m.id }));
+  for (const { stages: st, divisions: div } of all) {
+    if (st.type !== "swiss" || !t) continue;
+    const cfg = st.config as SwissStageConfig;
+    const block = (div.formatBuilt as FormatPlan | null)?.blocks.find((b): b is PlanSwiss => b.id === cfg.planBlock && b.kind === "swiss");
+    if (!block) continue;
+    for (let r = 1; r <= block.rounds.length; r++) {
+      if (rows.some((m) => m.stageId === st.id && m.round === r)) continue; // already drawn
+      const counts = waveMatchCounts(block, r);
+      cfg.roundConfigs?.[r - 1]?.waves?.forEach((w, wi) => {
+        const start = w.schedule?.start ? zonedToUtc(w.schedule.start.includes("T") ? w.schedule.start : `${t.startDate}T${w.schedule.start}`, t.timezone) : null;
+        const cs = w.schedule?.courtIds ?? [];
+        for (let i = 0; i < (counts[wi] ?? 0); i++)
+          entries.push({ at: start?.getTime() ?? Infinity, court: cs.length ? (courtOrder.get(cs[i % cs.length]!) ?? 999) : 999, tie: 1e12 + i, reserve: { stageId: st.id, key: `${r}:${wi}` } });
+      });
+    }
   }
+  entries.sort((a, b) => a.at - b.at || a.court - b.court || a.tie - b.tie);
+  const reserved = new Map<number, Record<string, number[]>>();
+  const numberOf = new Map(rows.map((m) => [m.id, m.number]));
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    if (e.match !== undefined) {
+      if (numberOf.get(e.match) !== i + 1) await tx.update(matches).set({ number: i + 1 }).where(eq(matches.id, e.match));
+    } else if (e.reserve) {
+      const r = reserved.get(e.reserve.stageId) ?? {};
+      (r[e.reserve.key] ??= []).push(i + 1);
+      reserved.set(e.reserve.stageId, r);
+    }
+  }
+  for (const { stages: st } of all) {
+    if (st.type !== "swiss") continue;
+    const cfg = st.config as SwissStageConfig;
+    const next = reserved.get(st.id) ?? null;
+    if (JSON.stringify(cfg.reservedNumbers ?? null) !== JSON.stringify(next)) await tx.update(stages).set({ config: { ...cfg, reservedNumbers: next } }).where(eq(stages.id, st.id));
+  }
+}
+
+/** True once any match in the tournament has a score or has started. */
+export async function anyScored(tx: Tx, tournamentId: number) {
+  const ids = await stageIdsOf(tx, tournamentId);
+  if (!ids.length) return false;
+  const [r] = await tx
+    .select({ id: matches.id })
+    .from(matches)
+    .where(and(inArray(matches.stageId, ids), sql`(${matches.status} <> 'scheduled' or jsonb_array_length(${matches.sets}) > 0)`))
+    .limit(1);
+  return !!r;
 }
 
 export async function setStageStart(tx: Tx, tournamentId: number, stageId: number, startsAt: Date) {

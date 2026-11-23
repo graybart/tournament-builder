@@ -113,7 +113,18 @@ function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b
   return (
     <>
       <Section title="Teams" hint="Listed in seed order. By default they're snaked into the pools (1→A, 2→B, … then back); move any team below.">
-        <SlotList slots={b.teams} onChange={(teams) => set({ teams })} options={direct} noun="Team" idPrefix="pt" />
+        <SlotList
+          slots={b.teams}
+          onChange={(teams) => {
+            // Keep the pool size when the team count changes (24 in 6 pools → 8 teams in 2 pools).
+            const perPool = b.teams.length && b.poolCount ? b.teams.length / b.poolCount : 4;
+            const poolCount = Math.max(1, Math.min(Math.floor(teams.length / 2) || 1, Math.round(teams.length / perPool) || 1));
+            set({ teams, poolCount, assign: teams.length === b.teams.length ? b.assign : null });
+          }}
+          options={direct}
+          noun="Team"
+          idPrefix="pt"
+        />
       </Section>
       <Separator />
       <Section title="Pools">
@@ -171,7 +182,7 @@ function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b
           <Labeled label="Minutes between matches (0 = back to back)" htmlFor="pp-every" className="w-64">
             <Input id="pp-every" type="number" min={0} max={180} value={b.every ?? 0} onChange={(e) => set({ every: Number(e.target.value) || null })} className="h-9" />
           </Labeled>
-          <MinutesInput id="pp-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (default)`} label="Expected minutes per match" className="w-48" />
+          <MinutesInput id="pp-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (site default)`} label="Expected minutes per match" className="w-48" />
         </div>
       </Section>
       <Separator />
@@ -322,7 +333,7 @@ function SwissEditor({ b, onChange, options, ctx, plan }: { b: PlanSwiss; onChan
           <Label className="flex h-9 items-center gap-2 font-normal">
             <Switch checked={b.avoidRematches} onCheckedChange={(avoidRematches) => set({ avoidRematches })} /> Re-draw to avoid rematches
           </Label>
-          <MinutesInput id="sw-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (default)`} label="Expected minutes per match" className="w-48" />
+          <MinutesInput id="sw-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (site default)`} label="Expected minutes per match" className="w-48" />
         </div>
       </Section>
       <Separator />
@@ -349,7 +360,7 @@ function SwissEditor({ b, onChange, options, ctx, plan }: { b: PlanSwiss; onChan
                 <Label className="flex h-9 items-center gap-2 font-normal">
                   <Checkbox checked={!!r.format} onCheckedChange={(c) => setRound(ri, { format: c ? { ...b.format } : null })} /> Own scoring this round
                 </Label>
-                <MinutesInput id={`sr${ri}-min`} value={r.minutes} onChange={(minutes) => setRound(ri, { minutes })} inherit={`${b.minutes ?? ctx.defaultMinutes ?? 50}`} label="Minutes this round" />
+                <MinutesInput id={`sr${ri}-min`} value={r.minutes} onChange={(minutes) => setRound(ri, { minutes })} inherit={b.minutes ? `${b.minutes} (stage)` : `${ctx.defaultMinutes ?? 50} (site default)`} label="Minutes this round" className="w-44" />
               </div>
               {r.format && <FormatEditor idPrefix={`sr${ri}-f`} value={r.format} onChange={(format) => setRound(ri, { format })} />}
               {ri === 0 ? (
@@ -565,7 +576,7 @@ function BracketEditor({
       <Separator />
       <Section title="Scoring">
         <FormatEditor idPrefix="br-f" value={b.format} onChange={(format) => set({ format })} />
-        <MinutesInput id="br-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (default)`} label="Expected minutes per match" className="w-48" />
+        <MinutesInput id="br-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (site default)`} label="Expected minutes per match" className="w-48" />
       </Section>
       <Separator />
       <Section title="Rounds and matches" hint="Each round’s start time and courts are defaults; set a court, time or ref on any match to override.">
@@ -579,7 +590,7 @@ function BracketEditor({
                 <Labeled label="Not before" htmlFor={`brr${ri}-s`} className="w-32">
                   <Input id={`brr${ri}-s`} type="time" value={rs.start ?? ""} onChange={(e) => setRound(ri, { start: e.target.value || null })} className="h-9" />
                 </Labeled>
-                <MinutesInput id={`brr${ri}-min`} value={rs.minutes} onChange={(minutes) => setRound(ri, { minutes })} inherit={`${b.minutes ?? ctx.defaultMinutes ?? 50}`} label="Minutes this round" />
+                <MinutesInput id={`brr${ri}-min`} value={rs.minutes} onChange={(minutes) => setRound(ri, { minutes })} inherit={b.minutes ? `${b.minutes} (stage)` : `${ctx.defaultMinutes ?? 50} (site default)`} label="Minutes this round" className="w-44" />
                 <Label className="flex h-9 items-center gap-2 font-normal">
                   <Checkbox
                     checked={!!own}
@@ -640,7 +651,7 @@ function BracketEditor({
                             min={5}
                             max={600}
                             value={o.minutes ?? ""}
-                            placeholder={`${rs.minutes ?? b.minutes ?? ctx.defaultMinutes ?? 50} min`}
+                            placeholder={rs.minutes ? `${rs.minutes} (round)` : b.minutes ? `${b.minutes} (stage)` : `${ctx.defaultMinutes ?? 50} (site)`}
                             onChange={(e) => setMatch(m.key, { minutes: e.target.value ? Number(e.target.value) : undefined })}
                             className="h-8 w-24"
                           />
@@ -649,7 +660,11 @@ function BracketEditor({
                             value={refValue}
                             options={allOptions.filter((x) => !(x.src.kind === "result" && x.src.block === b.id && x.src.match === m.key))}
                             allowNone
-                            noneLabel={m.template.work ? "Default (loser of a feeder)" : "No ref"}
+                            noneLabel={
+                              m.template.work && m.template.work.kind !== "seed"
+                                ? `Default: ${m.template.work.kind === "loser" ? "Loser" : "Winner"} of ${ms.find((x) => x.template.key === (m.template.work as { key: string }).key)?.label ?? "feeder"}`
+                                : "No ref"
+                            }
                             onChange={(s) => setMatch(m.key, { ref: s ?? undefined })}
                             className="min-w-48"
                           />

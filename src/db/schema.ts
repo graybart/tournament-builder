@@ -67,6 +67,16 @@ export const siteSettings = pgTable("site_settings", {
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
+/** A saved Tournament Builder plan to reuse ("GT Classic"). Courts are stored by position. */
+export const formatTemplates = pgTable("format_templates", {
+  id: id(),
+  name: text().notNull(),
+  plan: jsonb().$type<FormatPlan>().notNull(),
+  /** Court ids the plan used, in court order when saved; loading maps them by position. */
+  courtIds: jsonb().$type<number[]>().notNull().default([]),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
 export const divisions = pgTable(
   "divisions",
   {

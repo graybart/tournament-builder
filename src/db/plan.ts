@@ -2,7 +2,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Tx } from "./client";
 import { divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
-import { ScheduleError } from "./schedule";
+import { ScheduleError, anyScored, recomputeEstimates, renumberMatches } from "./schedule";
 import { nextMatchNumber, placeOnCourts, propagateBrackets, stagesOf } from "./brackets";
 import { clearDivisionFormat, createSlotBracket, localTime, placeScheduled, setWorkSource, startDrawSwiss, type Placement } from "./format";
 import {
@@ -233,6 +233,12 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
   for (const id of swissToStart) await startDrawSwiss(tx, tournamentId, id);
   await propagateBrackets(tx, tournamentId);
   await tx.update(divisions).set({ formatPlan: plan, formatBuilt: plan }).where(eq(divisions.id, div.id));
+  // Number the day in time order, holding numbers for Swiss rounds not drawn yet. Once play has
+  // started, numbers people already know stay put.
+  if (!(await anyScored(tx, tournamentId))) {
+    await recomputeEstimates(tx, tournamentId);
+    await renumberMatches(tx, tournamentId);
+  }
   const built = await tx.select().from(stages).where(eq(stages.divisionId, div.id)).orderBy(asc(stages.sortOrder));
   return { stages: built.map((s) => s.name) };
 }

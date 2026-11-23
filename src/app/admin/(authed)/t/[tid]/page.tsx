@@ -4,7 +4,7 @@ import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { TiebreakerEditor } from "@/components/TiebreakerEditor";
 import { deleteTournament } from "../../../actions";
-import { addDivision, removeDivision, updateCourts, updateDivision, updatePoolStage, updatePublicSite, updateTournament } from "./actions";
+import { addDivision, removeDivision, updateCourts, updateDivision, updatePublicSite, updateTournament } from "./actions";
 import { getSiteSettings } from "@/db/site";
 import { db } from "@/db/client";
 import { CourtsEditor } from "@/components/CourtsEditor";
@@ -63,27 +63,13 @@ export default async function SettingsPage({
                 <Input id="endDate" name="endDate" type="date" defaultValue={t.endDate} />
               </Field>
             </div>
-            <FieldSet className="gap-2">
-              <FieldLegend className="mb-0 text-sm">Stages</FieldLegend>
-              <RadioGroup name="format" defaultValue={s.format} className="gap-2">
-                {[
-                  ["pool_bracket", "Pools → bracket"],
-                  ["pool_swiss_bracket", "Pools → Swiss rounds → bracket"],
-                ].map(([v, l]) => (
-                  <Label key={v} htmlFor={`fmt-${v}`} className="flex min-h-11 items-center gap-3 rounded-lg border px-3 font-medium has-[[data-state=checked]]:border-primary/50 has-[[data-state=checked]]:bg-accent">
-                    <RadioGroupItem id={`fmt-${v}`} value={v!} />
-                    {l}
-                  </Label>
-                ))}
-              </RadioGroup>
-            </FieldSet>
-            <SwitchRow
-              id="advanceBestThirds"
-              name="advanceBestThirds"
-              defaultChecked={s.advanceBestThirds}
-              label="Allow “best next-place teams” to advance across pools"
-              description="Compared by set ratio, then point ratio, so uneven pools stay fair."
-            />
+            <p className="text-sm text-muted-foreground">
+              Pools, Swiss rounds, brackets, scoring and tiebreakers are all set up per division in the{" "}
+              <a href={`/admin/t/${t.id}/format`} className="font-semibold text-link underline-offset-2 hover:underline">
+                Tournament Builder
+              </a>
+              .
+            </p>
             <SwitchRow
               id="multiDivision"
               name="multiDivision"
@@ -208,50 +194,6 @@ export default async function SettingsPage({
             </SubmitButton>
           </form>
         </Section>
-      )}
-
-      {poolStage && poolConfig && (
-        <form action={updatePoolStage}>
-          <Section title={`Pool play format${multi && division ? ` — ${division.name}` : ""}`}>
-            <input type="hidden" name="tid" value={t.id} />
-            {division && <input type="hidden" name="div" value={division.id} />}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="mode">Match type</FieldLabel>
-                <NativeSelect id="mode" name="mode" defaultValue={poolStage.matchFormat.mode}>
-                  <NativeSelectOption value="fixed_sets">Fixed number of sets (splits allowed)</NativeSelectOption>
-                  <NativeSelectOption value="best_of">Best of N</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="sets">Sets</FieldLabel>
-                <Input id="sets" name="sets" type="number" min={1} max={7} defaultValue={poolStage.matchFormat.sets} />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="targets">Points per set</FieldLabel>
-                <Input id="targets" name="targets" defaultValue={poolStage.matchFormat.targets.join(",")} inputMode="numeric" />
-                <FieldDescription>e.g. 25,25 or 25,25,15. The last number repeats.</FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="winBy">Win by</FieldLabel>
-                <Input id="winBy" name="winBy" type="number" min={1} max={5} defaultValue={poolStage.matchFormat.winBy} />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="roundRobin">Round robin</FieldLabel>
-                <NativeSelect id="roundRobin" name="roundRobin" defaultValue={poolConfig.roundRobin}>
-                  <NativeSelectOption value="full">Full</NativeSelectOption>
-                  <NativeSelectOption value="partial">Partial</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="matchesPerTeam">Matches per team (partial only)</FieldLabel>
-                <Input id="matchesPerTeam" name="matchesPerTeam" type="number" min={1} max={20} defaultValue={poolConfig.matchesPerTeam ?? 3} />
-              </Field>
-            </div>
-            <TiebreakerEditor name="tiebreakers" initial={poolConfig.tiebreakers} />
-            <SubmitButton className="self-start">Save pool format</SubmitButton>
-          </Section>
-        </form>
       )}
 
       <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name, streamUrl: c.streamUrl }))} action={updateCourts} />

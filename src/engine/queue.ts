@@ -19,6 +19,8 @@ export interface Estimate {
 }
 
 const MIN = 60_000;
+/** A real start more than this far from the planned time is treated as noise. */
+const OFF_PLAN_MS = 3 * 60 * MIN;
 const maxDate = (...ds: (Date | null | undefined)[]) =>
   new Date(Math.max(...ds.filter((d): d is Date => !!d).map((d) => d.getTime())));
 
@@ -34,19 +36,23 @@ export function estimateQueue(items: QueueItem[], minutesPerMatch: number, now?:
   let cursor: Date | null = null;
   for (const it of items) {
     let start: Date;
-    if (it.actualStart && it.status !== "scheduled") {
+    const planned = maxDate(cursor, it.stageStart, it.notBefore);
+    // A real start hours away from the plan (scores entered while testing, or on the wrong day)
+    // would drag the whole court's queue with it; keep the planned time instead.
+    const offPlan = !!it.actualStart && !Number.isNaN(planned.getTime()) && Math.abs(it.actualStart.getTime() - planned.getTime()) > OFF_PLAN_MS;
+    if (it.actualStart && it.status !== "scheduled" && !offPlan) {
       start = it.actualStart;
     } else {
-      start = maxDate(cursor, it.stageStart, it.notBefore);
+      start = planned;
       if (Number.isNaN(start.getTime())) start = now ?? new Date(0); // nothing to anchor on
       if (now && it.status === "scheduled" && start < now) start = now;
     }
     let end: Date;
-    if (it.status === "final" && it.actualEnd) {
+    if (it.status === "final" && it.actualEnd && !offPlan) {
       end = it.actualEnd;
     } else {
       end = new Date(start.getTime() + (it.minutes ?? minutesPerMatch) * MIN);
-      if (now && it.status === "live" && end < now) end = now;
+      if (now && it.status === "live" && end < now && !offPlan) end = now;
     }
     out.set(it.id, { start, end });
     cursor = end;

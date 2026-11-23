@@ -36,10 +36,10 @@ export function StandingsTable({
         </TableHeader>
         <TableBody>
           {rows.map((r) => (
-            <TableRow key={r.teamId} className={cn(r.teamId === highlightTeamId && "bg-gold-soft/60 font-semibold", r.unresolved && "bg-warning/10")}>
+            <TableRow key={r.teamId} className={cn(r.teamId === highlightTeamId && "bg-gold-soft/60 font-semibold", r.unresolved && r.played > 0 && "bg-warning/10")}>
               <TableCell className="pl-0 font-bold tabular-nums">
                 {r.rank}
-                {r.unresolved ? "*" : ""}
+                {r.unresolved && r.played > 0 ? "*" : ""}
               </TableCell>
               <TableCell className="font-semibold whitespace-normal">{nameOf(r.teamId)}</TableCell>
               <TableCell className="text-center tabular-nums">

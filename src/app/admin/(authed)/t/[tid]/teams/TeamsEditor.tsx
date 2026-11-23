@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, GripVertical, ListOrdered, Loader2, Plus, Save, Trash2, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { clubMismatches } from "@/lib/clubCheck";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -56,6 +57,11 @@ export function TeamsEditor({
   const live = rows.filter((r) => !r.deleted);
   const seeds = live.map((r) => r.seed).filter((s): s is number => !!s);
   const dupes = new Set(seeds.filter((s, i) => seeds.indexOf(s) !== i));
+  const clubHint = useMemo(() => {
+    const live = rows.filter((r) => !r.deleted);
+    const m = clubMismatches(live);
+    return new Map([...m].map(([i, club]) => [live[i]!.id, club]));
+  }, [rows]);
   const deletions = rows.filter((r) => r.deleted && r.id > 0).length;
   const set = (id: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const move = (from: number, to: number) =>
@@ -201,7 +207,22 @@ export function TeamsEditor({
                   <FieldLabel htmlFor={`club-${team.id}`} className="text-xs text-muted-foreground">
                     Club
                   </FieldLabel>
-                  <Input id={`club-${team.id}`} value={team.club} disabled={team.deleted} onChange={(e) => set(team.id, { club: e.target.value })} className="h-10" />
+                  <Input
+                    id={`club-${team.id}`}
+                    value={team.club}
+                    disabled={team.deleted}
+                    aria-describedby={clubHint.has(team.id) ? `club-hint-${team.id}` : undefined}
+                    onChange={(e) => set(team.id, { club: e.target.value })}
+                    className="h-10"
+                  />
+                  {clubHint.has(team.id) && (
+                    <p id={`club-hint-${team.id}`} className="text-xs text-warning">
+                      Check the club — similar teams are in{" "}
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => set(team.id, { club: clubHint.get(team.id)! })}>
+                        {clubHint.get(team.id)}
+                      </button>
+                    </p>
+                  )}
                 </Field>
                 <div className="flex items-center gap-2">
                   {team.deleted ? (

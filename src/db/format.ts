@@ -105,6 +105,8 @@ export interface Resolver {
   label(slot: BracketSlot, ctx?: Partial<SlotContext>): string;
   /** All matches of these stages are final (and Swiss has all its rounds). */
   complete(stageIds: number[]): boolean;
+  /** Whether the team a source points at is settled (its results are final), not just projected. */
+  decided(slot: BracketSlot, ctx: SlotContext): boolean;
   stages: Stage[];
   matches: MatchRow[];
 }
@@ -248,7 +250,39 @@ export async function buildResolver(tx: Tx, tournamentId: number): Promise<Resol
       return own.length > 0 && own.every((m) => m.status === "final");
     });
 
-  return { resolve, label, complete, stages: all, matches: ms };
+  const decided = (slot: BracketSlot, ctx: SlotContext): boolean => {
+    switch (slot.kind) {
+      case "seed":
+      case "team":
+        return true;
+      case "result":
+        return matchById.get(slot.matchId)?.status === "final";
+      case "place": {
+        const own = ms.filter((m) => m.poolId === slot.poolId);
+        return own.length > 0 && own.every((m) => m.status === "final");
+      }
+      case "bestOf": {
+        const sid = stageFor(slot, ctx);
+        return sid ? complete([sid]) : false;
+      }
+      case "rank": {
+        const sid = stageFor(slot, ctx);
+        if (!sid) return false;
+        if (complete([sid])) return true;
+        // With elimination, the bottom places are the teams knocked out first.
+        const st = stageById.get(sid);
+        const cfg = st?.config as SwissStageConfig | undefined;
+        const L = cfg?.eliminateAtLosses ?? 0;
+        const n = cfg?.entry?.length ?? 0;
+        const bottom = L > 0 && cfg?.pairing === "draw" && (cfg?.rounds ?? 0) > L ? Math.floor(n / 2 ** L) : 0;
+        if (!bottom || slot.place <= n - bottom) return false;
+        const early = ms.filter((m) => m.stageId === sid && m.round <= L);
+        return early.length > 0 && Math.max(...early.map((m) => m.round)) >= L && early.every((m) => m.status === "final");
+      }
+    }
+  };
+
+  return { resolve, label, complete, decided, stages: all, matches: ms };
 }
 
 /** Stages a bracket's lines come from. */
@@ -414,7 +448,7 @@ async function insertSwissRound(tx: Tx, tournamentId: number, stage: Stage, roun
         .insert(matches)
         .values({
           stageId: stage.id,
-          number: num++,
+          number: cfg.reservedNumbers?.[`${round}:${w}`]?.[i] ?? num++,
           round,
           bracketPos: pos++,
           label: wave?.label ?? null,
@@ -658,12 +692,13 @@ export async function setWorkSource(tx: Tx, matchId: number, src: SlotSource | n
 // ---------- clearing a division's format ----------
 
 /** Remove every stage after pool play (and the pool schedule) in a division, if nothing is scored. */
-export async function clearDivisionFormat(tx: Tx, tournamentId: number, divisionId: number) {
+/** Remove a division's Swiss/bracket stages and pool matches. `force` also throws away scores. */
+export async function clearDivisionFormat(tx: Tx, tournamentId: number, divisionId: number, force = false) {
   const [div] = await tx.select().from(divisions).where(and(eq(divisions.id, divisionId), eq(divisions.tournamentId, tournamentId)));
   if (!div) throw new ScheduleError("Division not found.");
   const mine = (await stagesOf(tx, tournamentId)).filter((s) => s.divisionId === divisionId);
   const ms = mine.length ? await tx.select().from(matches).where(inArray(matches.stageId, mine.map((s) => s.id))) : [];
-  if (ms.some((m) => m.status !== "scheduled" || m.sets.length)) throw new ScheduleError("Some matches have scores; clear them first.");
+  if (!force && ms.some((m) => m.status !== "scheduled" || m.sets.length)) throw new ScheduleError("Some matches have scores; clear them first.");
   const others = mine.filter((s) => s.type !== "pool");
   if (others.length) await tx.delete(stages).where(inArray(stages.id, others.map((s) => s.id)));
   for (const p of mine.filter((s) => s.type === "pool")) {
@@ -674,4 +709,34 @@ export async function clearDivisionFormat(tx: Tx, tournamentId: number, division
 
 export async function courtsOf(tx: Tx, tournamentId: number) {
   return tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
+}
+
+/**
+ * Matches whose teams are only projected: bracket lines whose source isn't settled yet (e.g. a Gold
+ * quarterfinal filled from the current Swiss order). Set by hand or once play starts = real.
+ * Returns match id → which sides are projected.
+ */
+export async function projectedSides(tx: Tx, tournamentId: number): Promise<Map<number, { a: boolean; b: boolean }>> {
+  const r = await buildResolver(tx, tournamentId);
+  const brackets = r.stages.filter((s) => s.type === "bracket");
+  const out = new Map<number, { a: boolean; b: boolean }>();
+  if (!brackets.length) return out;
+  const seeds = await tx.select().from(bracketSeeds).where(inArray(bracketSeeds.stageId, brackets.map((b) => b.id)));
+  for (const b of brackets) {
+    const cfg = b.config as BracketStageConfig;
+    const own = r.matches.filter((m) => m.stageId === b.id);
+    if (own.some((m) => m.status !== "scheduled")) continue; // started: lines are frozen
+    const lineProjected = (seed: number) => {
+      const row = seeds.find((x) => x.stageId === b.id && x.seed === seed);
+      if (!row?.teamId || row.source === "manual") return false;
+      if (cfg.seeding === "fixed") return row.slot ? !r.decided(row.slot, { divisionId: b.divisionId, defaultStageId: cfg.sourceStageId }) : false;
+      return !r.complete(bracketDeps(cfg));
+    };
+    for (const m of own) {
+      const a = m.teamASource?.kind === "seed" && !!m.teamAId && lineProjected(m.teamASource.seed);
+      const bb = m.teamBSource?.kind === "seed" && !!m.teamBId && lineProjected(m.teamBSource.seed);
+      if (a || bb) out.set(m.id, { a, b: bb });
+    }
+  }
+  return out;
 }

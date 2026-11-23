@@ -2,18 +2,18 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db, type Tx } from "@/db/client";
 import { bump } from "@/db/mutate";
 import { ScheduleError } from "@/db/schedule";
-import { divisions } from "@/db/schema";
+import { courts, divisions, formatTemplates, teams } from "@/db/schema";
 import { clearSnapshots } from "@/db/snapshots";
-import { discardDraw, proposeDraw, publishDraw, setDrawPairs, startDrawSwiss } from "@/db/format";
+import { clearDivisionFormat, discardDraw, proposeDraw, publishDraw, setDrawPairs, startDrawSwiss } from "@/db/format";
 import { reseedBracket, resolveReview, setSeed, unpinTeams } from "@/db/brackets";
 import { applyPlan, savePlan } from "@/db/plan";
 import { requireAdmin } from "@/lib/session";
 import { intOr, str, withFlash } from "@/lib/util";
-import type { FormatPlan } from "@/engine/plan";
+import { fromTemplate, toTemplate, type FormatPlan } from "@/engine/plan";
 
 type Result = { ok: boolean; message: string };
 
@@ -44,6 +44,69 @@ export async function buildPlanAction(tid: number, divisionId: number, plan: For
     if (e instanceof ScheduleError) return { ok: false, message: e.message };
     throw e;
   }
+}
+
+/**
+ * Start the division over: delete every Swiss and bracket stage and every pool match, scores
+ * included. The draft plan stays, so it can be rebuilt. Needs the division name typed to confirm.
+ */
+export async function resetDivisionForm(formData: FormData) {
+  await requireAdmin();
+  const tid = intOr(formData.get("tid"), 0);
+  const div = await divisionOf(tid, intOr(formData.get("div"), 0));
+  const path = `/admin/t/${tid}/format`;
+  if (!div) redirect(withFlash(path, "Division not found.", "error"));
+  if (str(formData.get("confirm")).trim().toLowerCase() !== "reset") redirect(withFlash(path, "Type RESET to confirm. Nothing was deleted.", "error"));
+  await db.transaction(async (tx) => {
+    await clearSnapshots(tx, tid);
+    await clearDivisionFormat(tx, tid, div.id, true);
+    await tx.update(divisions).set({ formatBuilt: null }).where(eq(divisions.id, div.id));
+    await bump(tx, tid);
+  });
+  revalidatePath(`/admin/t/${tid}`, "layout");
+  redirect(withFlash(path, "Division reset: Swiss, bracket and pool matches deleted. Your draft plan is kept — build it again when ready."));
+}
+
+// ---------- templates ----------
+
+const courtOrder = async (tid: number) =>
+  (await db.select({ id: courts.id }).from(courts).where(eq(courts.tournamentId, tid)).orderBy(asc(courts.sortOrder), asc(courts.id))).map((c) => c.id);
+
+/** Save the plan as a reusable template (same name replaces it). Teams become their seeds. */
+export async function saveTemplateAction(tid: number, divisionId: number, name: string, plan: FormatPlan): Promise<Result> {
+  await requireAdmin();
+  const clean = name.trim().slice(0, 80);
+  if (!clean) return { ok: false, message: "Give the template a name." };
+  if (!(await divisionOf(tid, divisionId))) return { ok: false, message: "Division not found." };
+  const seeded = new Map((await db.select({ id: teams.id, seed: teams.seed }).from(teams).where(eq(teams.divisionId, divisionId))).map((x) => [x.id, x.seed]));
+  const t = toTemplate(plan, (id) => seeded.get(id) ?? null, await courtOrder(tid));
+  if (t.unseeded) return { ok: false, message: `${t.unseeded} slot${t.unseeded === 1 ? " names a team" : "s name teams"} without a seed. Use seeds (or give those teams seeds) so the template works next year.` };
+  const [old] = await db.select({ id: formatTemplates.id }).from(formatTemplates).where(eq(formatTemplates.name, clean));
+  if (old) await db.update(formatTemplates).set({ plan: t.plan, courtIds: t.courtIds, createdAt: new Date() }).where(eq(formatTemplates.id, old.id));
+  else await db.insert(formatTemplates).values({ name: clean, plan: t.plan, courtIds: t.courtIds });
+  revalidatePath(`/admin/t/${tid}/format`);
+  return { ok: true, message: old ? `Template “${clean}” updated.` : `Saved as template “${clean}”.` };
+}
+
+/** A template's plan with its courts mapped onto this tournament's courts, by position. */
+export async function loadTemplateAction(tid: number, templateId: number): Promise<Result & { plan?: FormatPlan }> {
+  await requireAdmin();
+  const [tpl] = await db.select().from(formatTemplates).where(eq(formatTemplates.id, templateId));
+  if (!tpl) return { ok: false, message: "Template not found." };
+  const mine = await courtOrder(tid);
+  const lost = Math.max(0, tpl.courtIds.length - mine.length);
+  return {
+    ok: true,
+    plan: fromTemplate(tpl.plan, tpl.courtIds, mine),
+    message: `Loaded “${tpl.name}”. Review it, then save or build.${lost ? ` This tournament has ${lost} fewer court${lost === 1 ? "" : "s"}; check court picks.` : ""}`,
+  };
+}
+
+export async function deleteTemplateAction(tid: number, templateId: number): Promise<Result> {
+  await requireAdmin();
+  await db.delete(formatTemplates).where(eq(formatTemplates.id, templateId));
+  revalidatePath(`/admin/t/${tid}/format`);
+  return { ok: true, message: "Template deleted." };
 }
 
 // ---------- live Swiss draws ----------

@@ -81,6 +81,10 @@ pnpm db:seed --played all                  # pool play done, first Gold (or Swis
 pnpm db:seed --divisions                   # two divisions: Men's (22 teams, Courts 1–6), Women's (12, Courts 7–9)
 ```
 
+Teams tab: a team whose club doesn't match its name (e.g. "Auburn A" under club "Anderson" while the
+other Auburn teams are under "Auburn") gets a "Check the club" hint with a one-click fix, and the import
+message lists them.
+
 ## How scheduling works
 
 - **Order within a pool:** full 3- and 4-team pools use the standard USAV order (top two seeds play last).
@@ -88,7 +92,8 @@ pnpm db:seed --divisions                   # two divisions: Men's (22 teams, Cou
 - **Work teams:** never a team in the match, spread evenly, preferring a team that just played on that court.
 - **Courts:** each pool gets its own court; extra pools follow on the least-busy courts.
 - **Times:** each court is a queue. A match is estimated to start when the one before it ends, never before the
-  stage start or a pinned "don't start before" time. Real start/end times take over once matches are played.
+  stage start or a pinned "don't start before" time. Real start/end times take over once matches are played,
+  unless a real start is more than 3 hours from the plan (scores entered while testing), which is ignored.
 - **Conflicts:** double-booking (playing or working in two places at once) is an error. Switching courts with no
   break, or three matches in a row, is a warning. Back-to-back on the same court is listed separately as normal.
 - **Hand edits:** the scheduler remembers where it put every match. Anything you move is marked "✋ Moved by
@@ -180,6 +185,19 @@ twice or teams whose day ends early.
 - **Scoring options:** "start at" (e.g. 4-4; enter totals) and a cap (e.g. 29).
 - **Match length:** each match has its own expected minutes for time estimates. Set it per stage, per Swiss or bracket round, or per match in the builder (or on a match's Edit dialog on the Schedule tab); anything unset uses the site default (Settings → Public site).
 - **Timing:** a bracket waits only for the matches that decide its lines. With elimination, a Swiss's bottom places (e.g. 13th–16th of 16 at 2 losses) are settled once those teams are out, so a play-in using them can run alongside the last Swiss round.
+
+- **Templates:** **Templates → Save this plan as a template** keeps a plan under a name ("GT Classic") to
+  load in a later tournament. Specific teams are saved as their seeds and courts are kept by position
+  (court 3 stays the third court). Loading one replaces the draft; nothing changes until you build.
+- **Match numbers:** building numbers the whole day in time order (then court order) and holds numbers
+  for Swiss rounds that aren't drawn yet, at their planned wave times, so a draw drops into its slots
+  without renumbering. Once anything is scored, rebuilding leaves numbers alone.
+- **Projected teams:** a bracket line filled from standings that aren't settled yet (e.g. a Gold quarterfinal
+  from the current Swiss order) shows in grey italics with a "Projected" tag on the Schedule tab, and as
+  "Projected" on the public site.
+- **Starting over:** if the builder is locked by a score, the warning names the match. If built stages
+  aren't part of the plan, a banner lists them and offers **Start division over** (type RESET), which
+  deletes the division's Swiss, bracket and pool matches, scores included, and keeps the draft plan.
 
 Seed a demo built from a GT Classic plan: `pnpm db:seed --format gt-classic` (Swiss round 1 played, draw 1 ready).
 Add `--played all` to play out the whole day.

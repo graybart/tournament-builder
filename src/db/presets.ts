@@ -197,7 +197,7 @@ export function gtClassicPlan(courtIds: number[], opts: { times?: Partial<Record
       ],
       guard: null,
       matches: {
-        ...Object.fromEntries(qf.map((k, i) => [k, { label: `QF${i + 1}`, courtId: [c3, c4, c5, c6][i], ref: res(G, qf[i]!, "loser") }])),
+        ...Object.fromEntries(qf.map((k, i) => [k, { label: `QF${i + 1}`, courtId: [c1, c2, c3, c4][i], ref: res(G, qf[i]!, "loser") }])),
         "2-0": { ref: res(SI, qf[1]!, "loser") },
         "2-1": { ref: res(SI, qf[3]!, "loser") },
       },
@@ -222,8 +222,8 @@ export function gtClassicPlan(courtIds: number[], opts: { times?: Partial<Record
         // B1 (1v8) and B3 (3v6) early; B2 (4v5) and B4 (2v7) late.
         "1-0": { label: "B1", courtId: c5, ref: Y(4) },
         "1-3": { label: "B3", courtId: c6, ref: X(4) },
-        "1-1": { label: "B2", courtId: c1, start: T.bronzeLate, ref: res(BR, "1-0", "loser") },
-        "1-2": { label: "B4", courtId: c2, start: T.bronzeLate, ref: res(BR, "1-3", "loser") },
+        "1-1": { label: "B2", courtId: c5, start: T.bronzeLate, ref: res(BR, "1-0", "loser") },
+        "1-2": { label: "B4", courtId: c6, start: T.bronzeLate, ref: res(BR, "1-3", "loser") },
         "2-0": { ref: res(BR, "1-1", "loser") },
         "2-1": { ref: res(BR, "1-2", "loser") },
       },

@@ -120,6 +120,11 @@ describe.skipIf(!url)("GT Classic format", () => {
       expect(r3.map((m) => m.label)).toEqual(["3A", "3A", "3A", "3A", "3B", "3B"]);
       expect(r3.every((m) => m.matchFormat?.sets === 1)).toBe(true);
       expect(r3.filter((m) => m.label === "3B").map((m) => cs.findIndex((c) => c.id === m.courtId) + 1)).toEqual([2, 4]);
+      // Numbers run in time order, with the drawn Swiss rounds filling the numbers held for them.
+      const numbered = await tx.select().from(matches).where(inArray(matches.stageId, (await tx.select().from(stages).where(eq(stages.divisionId, division.id))).map((s) => s.id)));
+      expect(numbered.map((m) => m.number).sort((x, y) => x - y)).toEqual(numbered.map((_, i) => i + 1));
+      const pinned = numbered.filter((m) => m.notBefore).sort((x, y) => x.number - y.number);
+      for (let i = 1; i < pinned.length; i++) expect(pinned[i]!.notBefore!.getTime()).toBeGreaterThanOrEqual(pinned[i - 1]!.notBefore!.getTime());
       const met = new Set(r.ms.filter((m) => m.round < 3).map((m) => [m.teamAId, m.teamBId].sort().join("-")));
       for (const m of r3) expect(met.has([m.teamAId, m.teamBId].sort().join("-"))).toBe(false);
       // The play-in (13th–16th = the 0-2 teams) is set after round 2, so it runs alongside 3B,

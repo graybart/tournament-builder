@@ -168,6 +168,8 @@ export interface SwissStageConfig {
   /** Avoid rematches in draws (re-draw when possible). Default true. */
   avoidRematches?: boolean;
   roundConfigs?: SwissRoundConfig[];
+  /** Match numbers held for rounds not drawn yet, by "round:wave" (in match order). */
+  reservedNumbers?: Record<string, number[]> | null;
   /** How the final Swiss order is computed for later stages. */
   ranking?: {
     /** tiers: wins×10 (+1 for playing in the top group of the last round), then `tiebreakers`. */

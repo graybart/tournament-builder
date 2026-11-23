@@ -14,6 +14,19 @@ export function describeFormat(f: MatchFormat): string {
   return extras.length ? `${base}, ${extras.join(", ")}` : base;
 }
 
+/**
+ * A stage's scoring with any rounds that differ: "Best of 3 (25/25/15) · QF: 1 set to 25".
+ * `rounds` lists each round's name and own format (null = the stage's).
+ */
+export function describeStageFormat(base: MatchFormat, rounds: { name: string; format: MatchFormat | null | undefined }[], short = describeFormat): string {
+  const main = short(base);
+  const diff = rounds.filter((r) => r.format && short(r.format) !== main);
+  // Group consecutive rounds with the same scoring ("R1–R2: …").
+  const parts: string[] = [];
+  for (const r of diff) parts.push(`${r.name}: ${short(r.format!)}`);
+  return parts.length ? `${main} · ${parts.join(" · ")}` : main;
+}
+
 /** Read a format from form fields `${prefix}mode`, `sets`, `targets`, `winBy`, `start`, `cap`. */
 export function formatFromForm(fd: FormData, prefix: string, fallback: MatchFormat): MatchFormat {
   const get = (k: string) => fd.get(`${prefix}${k}`);

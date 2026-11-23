@@ -39,6 +39,9 @@ export interface BoardMatch {
   workTeamId: number | null;
   teamA: string;
   teamB: string;
+  /** Team only reflects current standings (not settled yet). */
+  projectedA?: boolean;
+  projectedB?: boolean;
   work: string | null;
   time: string;
   notBeforeInput: string | null;
@@ -62,6 +65,17 @@ interface Props {
   undo: { label: string; actor: string; ago: string } | null;
   /** Site default match length (minutes). */
   defaultMinutes: number;
+}
+
+/** A team name; projected teams are grey italics (they follow current standings). */
+function TeamName({ name, projected }: { name: string; projected?: boolean }) {
+  return projected ? (
+    <span className="font-normal text-muted-foreground italic" title="Projected from current standings">
+      {name}
+    </span>
+  ) : (
+    <>{name}</>
+  );
 }
 
 export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaultMinutes }: Props) {
@@ -234,7 +248,13 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaul
                           </span>
                         </span>
                         <span className="leading-snug font-semibold">
-                          {m.teamA} <span className="font-normal text-muted-foreground">vs</span> {m.teamB}
+                          <TeamName name={m.teamA} projected={m.projectedA} /> <span className="font-normal text-muted-foreground">vs</span>{" "}
+                          <TeamName name={m.teamB} projected={m.projectedB} />
+                          {(m.projectedA || m.projectedB) && (
+                            <Badge variant="outline" className="ml-1.5 align-middle font-normal text-muted-foreground">
+                              Projected
+                            </Badge>
+                          )}
                         </span>
                         <span className="text-sm text-muted-foreground">Work: {m.work ?? "—"}</span>
                         <span className="flex flex-wrap gap-1">
