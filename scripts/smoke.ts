@@ -41,15 +41,20 @@ function expectStatus(r: Response, ...ok: number[]) {
 
 console.log(`Smoke testing ${base}`);
 
-// Find the active tournament from the home page redirect.
+// Find a live tournament: the home page redirects to the only one, or lists several.
 const home = await get("/");
-const loc = home.headers.get("location");
+let loc = home.headers.get("location");
+if (!loc && home.status === 200) {
+  const html = await home.text();
+  const m = html.match(/<li[^>]*>\s*<div[^>]*>\s*<a[^>]*href="\/([a-z0-9-]+)"/) ?? html.match(/href="\/([a-z0-9-]+)"[^>]*class="group/);
+  if (m) loc = `/${m[1]}`;
+}
 if (!loc) {
-  console.log("  ! No active tournament (home page didn't redirect). Make one active in /admin and re-run.");
+  console.log("  ! No live tournament (home page didn't redirect or list one). Make one live in /admin and re-run.");
   process.exit(1);
 }
 const slug = new URL(loc, base).pathname.split("/")[1]!;
-console.log(`  active tournament: ${slug}`);
+console.log(`  live tournament: ${slug}`);
 
 const got: { snap: Snap | null } = { snap: null };
 
