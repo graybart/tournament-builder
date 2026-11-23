@@ -419,6 +419,7 @@ async function insertSwissRound(tx: Tx, tournamentId: number, stage: Stage, roun
           bracketPos: pos++,
           label: wave?.label ?? null,
           matchFormat: rc?.format ?? null,
+          minutes: rc?.minutes ?? cfg.matchMinutes ?? null,
           teamAId: a,
           teamBId: b,
           teamASource: { kind: "team" },

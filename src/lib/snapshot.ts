@@ -36,6 +36,8 @@ export interface SnapMatch {
   fmt: MatchFormat | null;
   /** Short name like "1A" or "PI2". */
   tag: string | null;
+  /** This match's expected minutes, when it differs from the usual length. */
+  min?: number | null;
 }
 
 export interface SnapStage {

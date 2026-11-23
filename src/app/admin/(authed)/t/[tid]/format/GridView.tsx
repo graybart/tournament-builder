@@ -11,8 +11,8 @@ import {
   KIND_LABEL,
   bracketMatches,
   poolNameOf,
-  poolSizes,
-  snake,
+  poolGroups,
+  poolSizesOf,
   sourceOptions,
   srcLabel,
   standardOrder,
@@ -47,6 +47,13 @@ interface Row {
   refValue?: WaveRef | null;
   setRef?: (v: WaveRef | null) => void;
   refDefault?: string;
+  /** Own minutes at the level this row edits (stage, round or match); null = inherited. */
+  minutes?: number | null;
+  /** What it inherits when empty. */
+  minutesInherit?: number;
+  setMinutes?: (v: number | null) => void;
+  /** Where the minutes apply (shown as a hint). */
+  minutesScope?: string;
   /** Extra ref choices for this row (a Swiss's earlier matches). */
   refExtra?: { src: WaveRef; label: string; group: string }[];
 }
@@ -81,12 +88,13 @@ export function GridView({
       return p;
     });
   const allOptions = sourceOptions(plan, { seeds: ctx.seeds, teams: ctx.teams });
+  const dflt = ctx.defaultMinutes ?? 50;
 
   const rows: Row[] = [];
   for (const block of plan.blocks) {
     if (block.kind === "pools") {
-      const sizes = poolSizes(block.teams.length, block.poolCount);
-      const groups = snake(block.teams, block.poolCount);
+      const sizes = poolSizesOf(block);
+      const groups = poolGroups(block).map((g) => g.map((i) => block.teams[i]!));
       groups.forEach((members, pi) => {
         const order = block.order ?? standardOrder(sizes[pi] ?? 4);
         const name = poolNameOf(block, pi);
@@ -103,14 +111,18 @@ export function GridView({
             b: who(c),
             ref: r ? who(r) : "—",
             setCourt: (v) => edit(block.id, (x: typeof block) => void (x.courtIds[pi] = v ?? 0)),
+            minutes: block.minutes ?? null,
+            minutesInherit: dflt,
+            minutesScope: "every pool match",
+            setMinutes: (v) => edit(block.id, (x: typeof block) => void (x.minutes = v)),
             ...(k === 0 && pi === 0 ? { setTime: (v: string | null) => edit(block.id, (x: typeof block) => void (x.start = v)) } : {}),
           });
         });
       });
     } else if (block.kind === "swiss") {
-      swissRows(block, plan, label, phaseOf, edit, rows);
+      swissRows(block, plan, label, phaseOf, edit, rows, dflt);
     } else {
-      bracketRows(block, label, phaseOf, edit, rows);
+      bracketRows(block, label, phaseOf, edit, rows, dflt);
     }
   }
   rows.sort((x, y) => (x.time ?? "99:99").localeCompare(y.time ?? "99:99") || x.phase - y.phase || (x.court ?? 999) - (y.court ?? 999));
@@ -122,7 +134,7 @@ export function GridView({
       <table className="w-full min-w-[960px] border-separate border-spacing-0 text-sm">
         <thead className="sticky top-0 bg-background text-left text-xs text-muted-foreground">
           <tr>
-            {["Time", "Court", "Stage", "Match", "Team A", "Team B", "Ref", ""].map((h) => (
+            {["Time", "Court", "Min", "Stage", "Match", "Team A", "Team B", "Ref", ""].map((h) => (
               <th key={h} className="border-b px-2 py-2 font-semibold">
                 {h}
               </th>
@@ -151,6 +163,23 @@ export function GridView({
                   </NativeSelect>
                 ) : (
                   (ctx.courts.find((c) => c.id === r.court)?.name ?? "—")
+                )}
+              </td>
+              <td className="border-b px-2 py-1">
+                {r.setMinutes ? (
+                  <Input
+                    aria-label={`${r.label} minutes`}
+                    title={r.minutesScope ? `Applies to ${r.minutesScope}` : undefined}
+                    type="number"
+                    min={5}
+                    max={600}
+                    value={r.minutes ?? ""}
+                    placeholder={String(r.minutesInherit ?? "")}
+                    onChange={(e) => r.setMinutes!(e.target.value ? Number(e.target.value) : null)}
+                    className="h-8 w-20"
+                  />
+                ) : (
+                  <span className="text-muted-foreground tabular-nums">{r.minutes ?? r.minutesInherit}</span>
                 )}
               </td>
               <td className="border-b px-2 py-1 whitespace-nowrap">
@@ -191,6 +220,7 @@ function swissRows(
   phaseOf: (id: string, round?: number) => number,
   edit: <B extends PlanBlock>(id: string, fn: (b: B) => void) => void,
   rows: Row[],
+  dflt: number,
 ) {
   const half = Math.floor(block.teams.length / 2);
   block.rounds.forEach((round, ri) => {
@@ -234,6 +264,10 @@ function swissRows(
           b,
           ref: refText,
           setTime: (v) => edit(block.id, (x: PlanSwiss) => void (x.rounds[ri]!.waves[wi]!.start = v)),
+          minutes: round.minutes ?? null,
+          minutesInherit: block.minutes ?? dflt,
+          minutesScope: `every round ${ri + 1} match`,
+          setMinutes: (v) => edit(block.id, (x: PlanSwiss) => void (x.rounds[ri]!.minutes = v)),
           setCourt: (v) =>
             edit(block.id, (x: PlanSwiss) => {
               const c = x.rounds[ri]!.waves[wi]!.courtIds;
@@ -276,6 +310,7 @@ function bracketRows(
   phaseOf: (id: string, round?: number) => number,
   edit: <B extends PlanBlock>(id: string, fn: (b: B) => void) => void,
   rows: Row[],
+  dflt: number,
 ) {
   const ms = bracketMatches(block);
   const perRound = new Map<number, number>();
@@ -298,6 +333,10 @@ function bracketRows(
       b: side(m.template.b),
       ref: "",
       setLabel: (v) => edit(block.id, (x: PlanBracket) => void (x.matches[m.key] = { ...x.matches[m.key], label: v || undefined })),
+      minutes: o.minutes ?? null,
+      minutesInherit: rd?.minutes ?? block.minutes ?? dflt,
+      minutesScope: "this match",
+      setMinutes: (v) => edit(block.id, (x: PlanBracket) => void (x.matches[m.key] = { ...x.matches[m.key], minutes: v ?? undefined })),
       setTime: (v) => edit(block.id, (x: PlanBracket) => void (x.matches[m.key] = { ...x.matches[m.key], start: v })),
       setCourt: (v) => edit(block.id, (x: PlanBracket) => void (x.matches[m.key] = { ...x.matches[m.key], courtId: v })),
       refValue: o.ref && o.ref.kind !== "none" ? (o.ref as Src) : null,

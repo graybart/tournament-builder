@@ -177,7 +177,8 @@ twice or teams whose day ends early.
   - any line source, plus a play-in option (play only the first N rounds);
   - per-round scoring and per-round times and courts, with overrides per match;
   - a **rematch guard** moves the lines you pick with the fewest moves, so first-round opponents haven't met before (or weren't in the same pool).
-- **Scoring options:** "start at" (e.g. 4-4; enter totals) and a cap (e.g. 29). One-set matches are estimated at half a normal match's length.
+- **Scoring options:** "start at" (e.g. 4-4; enter totals) and a cap (e.g. 29).
+- **Match length:** each match has its own expected minutes for time estimates. Set it per stage, per Swiss or bracket round, or per match in the builder (or on a match's Edit dialog on the Schedule tab); anything unset uses the site default (Settings → Public site).
 - **Timing:** a bracket waits only for the matches that decide its lines. With elimination, a Swiss's bottom places (e.g. 13th–16th of 16 at 2 losses) are settled once those teams are out, so a play-in using them can run alongside the last Swiss round.
 
 Seed a demo built from a GT Classic plan: `pnpm db:seed --format gt-classic` (Swiss round 1 played, draw 1 ready).
@@ -318,3 +319,12 @@ drizzle/                 SQL migrations
 ```
 
 Every write bumps `tournaments.revision`; public pages poll it to know when data changed.
+
+## Live tournaments and site settings
+
+Any number of tournaments can be live at once; each has its own link (`/<link name>`). The public
+home page goes straight to the only live tournament, or lists them when several are live. Toggle
+it with **Make live** / **Take off home page** on the tournament list or in a tournament's header.
+
+Settings → **Public site** holds the tournament's link name and logo, plus two site-wide settings
+that apply to every tournament: the stale-page warning and the default minutes per match.

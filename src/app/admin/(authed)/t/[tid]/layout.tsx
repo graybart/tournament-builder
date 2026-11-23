@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import { setActiveTournament } from "../../../actions";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { notFound } from "next/navigation";
@@ -31,15 +33,20 @@ export default async function TournamentLayout({
     : [];
   return (
     <>
+      <Link href="/admin" className="mb-1 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-link underline-offset-2 hover:underline">
+        <ArrowLeft className="size-4" /> All tournaments
+      </Link>
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="min-w-0 flex-1 text-2xl leading-tight font-bold tracking-tight">{t.name}</h1>
-        {t.isActive ? (
-          <Badge variant="success">ACTIVE</Badge>
-        ) : (
-          <Button asChild variant="link" size="sm" className="px-0">
-            <Link href="/admin">Not active on public site</Link>
-          </Button>
-        )}
+        <h1 className="min-w-0 basis-full text-2xl leading-tight font-bold tracking-tight sm:flex-1 sm:basis-auto">{t.name}</h1>
+        {t.isActive && <Badge variant="success">LIVE</Badge>}
+        <form action={setActiveTournament}>
+          <input type="hidden" name="id" value={t.id} />
+          <input type="hidden" name="live" value={t.isActive ? "0" : "1"} />
+          <input type="hidden" name="back" value={`/admin/t/${t.id}`} />
+          <SubmitButton variant={t.isActive ? "ghost" : "outline"} size="sm" pendingText="Saving…">
+            {t.isActive ? "Take off home page" : "Make live"}
+          </SubmitButton>
+        </form>
         <Button asChild variant="outline" size="sm">
           <Link href={`/${t.slug}`} target="_blank">
             Public site <ExternalLink />

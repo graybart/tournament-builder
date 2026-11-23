@@ -259,3 +259,37 @@ function swap<T>(xs: T[], i: number, j: number): T[] {
   [a[i], a[j]] = [a[j]!, a[i]!];
   return a;
 }
+
+/** Expected minutes per match; empty = inherit (shown as the placeholder). */
+export function MinutesInput({
+  id,
+  value,
+  onChange,
+  inherit,
+  className,
+  label = "Minutes per match",
+}: {
+  id: string;
+  value: number | null | undefined;
+  onChange: (v: number | null) => void;
+  /** What an empty field means, e.g. "site default" or "45 (stage)". */
+  inherit: string;
+  className?: string;
+  label?: string;
+}) {
+  return (
+    <Labeled label={label} htmlFor={id} className={cn("w-36", className)}>
+      <Input
+        id={id}
+        type="number"
+        min={5}
+        max={600}
+        inputMode="numeric"
+        value={value ?? ""}
+        placeholder={inherit}
+        onChange={(e) => onChange(e.target.value ? Math.max(1, Number(e.target.value)) : null)}
+        className="h-9"
+      />
+    </Labeled>
+  );
+}

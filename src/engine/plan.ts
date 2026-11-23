@@ -51,6 +51,8 @@ export interface PlanSwissRound {
   pairing: "fold" | "seeded" | "draw";
   /** Own scoring for this round (null = the Swiss format). */
   format: MatchFormat | null;
+  /** Expected minutes per match this round (null = the Swiss's). */
+  minutes?: number | null;
   /** Round 1: pairs alternate between waves. Later rounds: one wave per record group, fewest wins first. */
   waves: PlanWave[];
 }
@@ -76,6 +78,8 @@ export interface PlanPools {
   tiebreakers: TiebreakerKey[];
   /** Comparing same-place teams across pools ("better 1st"). */
   crossPool: TiebreakerKey[];
+  /** Expected minutes per match (null = the site default). */
+  minutes?: number | null;
 }
 
 export interface PlanSwiss {
@@ -89,12 +93,15 @@ export interface PlanSwiss {
   avoidRematches: boolean;
   ranking: { mode: "standings" | "tiers"; tiebreakers: TiebreakerKey[]; separateFinalOpponents: boolean };
   rounds: PlanSwissRound[];
+  /** Expected minutes per match (null = the site default). */
+  minutes?: number | null;
 }
 
 export interface PlanMatchOverride {
   label?: string;
   courtId?: number | null;
   start?: string | null;
+  minutes?: number | null;
   /** Ref: a source, or none. Missing = the bracket's default (loser of a feeder match). */
   ref?: Src | { kind: "none" };
 }
@@ -111,11 +118,13 @@ export interface PlanBracket {
   format: MatchFormat;
   roundFormats: (MatchFormat | null)[];
   /** When/where each round is played by default. */
-  rounds: { start: string | null; courtIds: number[] }[];
+  rounds: { start: string | null; courtIds: number[]; minutes?: number | null }[];
   /** Move teams among these lines (fewest moves) to avoid first-round rematches / same-pool pairs. */
   guard: { lines: number[]; scope: "previous" | "pool" } | null;
   /** Per-match changes, keyed "round-pos". */
   matches: Record<string, PlanMatchOverride>;
+  /** Expected minutes per match (null = the site default). */
+  minutes?: number | null;
 }
 
 export type PlanBlock = PlanPools | PlanSwiss | PlanBracket;

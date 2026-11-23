@@ -4,6 +4,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "./client";
 import { bracketSeeds, courtBoards, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
 import { swissFinalOrder } from "./format";
+import { getSiteSettings } from "./site";
 import { poolStandings } from "@/lib/poolStandings";
 import type { BracketStageConfig, SwissStageConfig } from "@/engine/types";
 import type { Snapshot } from "@/lib/snapshot";
@@ -33,6 +34,7 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
     async (tx) => {
       const [t] = await tx.select().from(tournaments).where(eq(tournaments.slug, slug));
       if (!t) return null;
+      const site = await getSiteSettings(tx as unknown as Tx);
       const divs = await tx
         .select()
         .from(divisions)
@@ -98,8 +100,8 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           startDate: t.startDate,
           endDate: t.endDate,
           timezone: t.timezone,
-          staleAfterMinutes: t.settings.staleAfterMinutes,
-          minutesPerMatch: t.settings.defaultMatchMinutes,
+          staleAfterMinutes: site.staleAfterMinutes,
+          minutesPerMatch: site.defaultMatchMinutes,
           multiDivision: !!t.settings.multiDivision,
           about: t.about,
           logoUrl: t.logoUrl,
@@ -147,6 +149,7 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           stream: m.streamUrl,
           fmt: m.matchFormat ?? null,
           tag: m.label ?? null,
+          min: m.minutes ?? null,
         })),
         seeds,
         swiss,

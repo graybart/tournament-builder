@@ -34,7 +34,7 @@ import {
 } from "@/engine/plan";
 import { roundName } from "@/engine/bracket";
 import { cn } from "@/lib/utils";
-import { CourtOrder, FormatEditor, Labeled, SlotList, SourceSelect, TiebreakerEditor } from "./controls";
+import { CourtOrder, FormatEditor, Labeled, MinutesInput, SlotList, SourceSelect, TiebreakerEditor } from "./controls";
 
 export interface EditorCtx {
   courts: { id: number; name: string }[];
@@ -42,6 +42,8 @@ export interface EditorCtx {
   seeds: number;
   /** Team currently holding each division seed (for labels). */
   seedNames?: Record<number, string>;
+  /** Site default match length, for placeholders. */
+  defaultMinutes?: number;
 }
 
 function Section({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
@@ -169,6 +171,7 @@ function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b
           <Labeled label="Minutes between matches (0 = back to back)" htmlFor="pp-every" className="w-64">
             <Input id="pp-every" type="number" min={0} max={180} value={b.every ?? 0} onChange={(e) => set({ every: Number(e.target.value) || null })} className="h-9" />
           </Labeled>
+          <MinutesInput id="pp-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (default)`} label="Expected minutes per match" className="w-48" />
         </div>
       </Section>
       <Separator />
@@ -319,6 +322,7 @@ function SwissEditor({ b, onChange, options, ctx, plan }: { b: PlanSwiss; onChan
           <Label className="flex h-9 items-center gap-2 font-normal">
             <Switch checked={b.avoidRematches} onCheckedChange={(avoidRematches) => set({ avoidRematches })} /> Re-draw to avoid rematches
           </Label>
+          <MinutesInput id="sw-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (default)`} label="Expected minutes per match" className="w-48" />
         </div>
       </Section>
       <Separator />
@@ -345,6 +349,7 @@ function SwissEditor({ b, onChange, options, ctx, plan }: { b: PlanSwiss; onChan
                 <Label className="flex h-9 items-center gap-2 font-normal">
                   <Checkbox checked={!!r.format} onCheckedChange={(c) => setRound(ri, { format: c ? { ...b.format } : null })} /> Own scoring this round
                 </Label>
+                <MinutesInput id={`sr${ri}-min`} value={r.minutes} onChange={(minutes) => setRound(ri, { minutes })} inherit={`${b.minutes ?? ctx.defaultMinutes ?? 50}`} label="Minutes this round" />
               </div>
               {r.format && <FormatEditor idPrefix={`sr${ri}-f`} value={r.format} onChange={(format) => setRound(ri, { format })} />}
               {ri === 0 ? (
@@ -560,6 +565,7 @@ function BracketEditor({
       <Separator />
       <Section title="Scoring">
         <FormatEditor idPrefix="br-f" value={b.format} onChange={(format) => set({ format })} />
+        <MinutesInput id="br-min" value={b.minutes} onChange={(minutes) => set({ minutes })} inherit={`${ctx.defaultMinutes ?? 50} (default)`} label="Expected minutes per match" className="w-48" />
       </Section>
       <Separator />
       <Section title="Rounds and matches" hint="Each round’s start time and courts are defaults; set a court, time or ref on any match to override.">
@@ -573,6 +579,7 @@ function BracketEditor({
                 <Labeled label="Not before" htmlFor={`brr${ri}-s`} className="w-32">
                   <Input id={`brr${ri}-s`} type="time" value={rs.start ?? ""} onChange={(e) => setRound(ri, { start: e.target.value || null })} className="h-9" />
                 </Labeled>
+                <MinutesInput id={`brr${ri}-min`} value={rs.minutes} onChange={(minutes) => setRound(ri, { minutes })} inherit={`${b.minutes ?? ctx.defaultMinutes ?? 50}`} label="Minutes this round" />
                 <Label className="flex h-9 items-center gap-2 font-normal">
                   <Checkbox
                     checked={!!own}
@@ -627,6 +634,16 @@ function BracketEditor({
                             ))}
                           </NativeSelect>
                           <Input aria-label={`${m.label} start`} type="time" value={o.start ?? ""} onChange={(e) => setMatch(m.key, { start: e.target.value || undefined })} className="h-8 w-28" />
+                          <Input
+                            aria-label={`${m.label} minutes`}
+                            type="number"
+                            min={5}
+                            max={600}
+                            value={o.minutes ?? ""}
+                            placeholder={`${rs.minutes ?? b.minutes ?? ctx.defaultMinutes ?? 50} min`}
+                            onChange={(e) => setMatch(m.key, { minutes: e.target.value ? Number(e.target.value) : undefined })}
+                            className="h-8 w-24"
+                          />
                           <span className="text-xs text-muted-foreground">Ref</span>
                           <SourceSelect
                             value={refValue}

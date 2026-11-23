@@ -4,6 +4,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { divisions, matches } from "@/db/schema";
 import { getFormatView } from "@/db/formatView";
+import { getSiteSettings } from "@/db/site";
 import { getDivisionContext } from "@/lib/division";
 import { EMPTY_PLAN, type FormatPlan } from "@/engine/plan";
 import { Flash } from "@/components/Flash";
@@ -110,7 +111,7 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
         built={div?.formatBuilt ?? null}
         hasStages={hasStages}
         locked={scored}
-        ctx={{ courts: courtRows, teams: divTeams, seeds, seedNames: Object.fromEntries(v.teams.filter((x) => x.seed).map((x) => [x.seed!, x.name])) }}
+        ctx={{ courts: courtRows, teams: divTeams, seeds, defaultMinutes: (await getSiteSettings(db)).defaultMatchMinutes, seedNames: Object.fromEntries(v.teams.filter((x) => x.seed).map((x) => [x.seed!, x.name])) }}
         live={live}
         openBlock={sp.open ?? null}
         openTab={sp.tab === "live" ? "live" : null}

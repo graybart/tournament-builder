@@ -22,6 +22,7 @@ export async function takeSnapshot(tx: Tx, tournamentId: number, actor: string, 
       teamBId: m.teamBId,
       workTeamId: m.workTeamId,
       notBefore: m.notBefore?.toISOString() ?? null,
+      minutes: m.minutes,
       overrides: m.overrides,
     })),
   });
@@ -79,6 +80,7 @@ export async function undoLast(tx: Tx, tournamentId: number): Promise<string> {
       m.teamBId === r.teamBId &&
       m.workTeamId === r.workTeamId &&
       (m.notBefore?.getTime() ?? null) === (notBefore?.getTime() ?? null) &&
+      (r.minutes === undefined || m.minutes === r.minutes) &&
       JSON.stringify(m.overrides) === JSON.stringify(r.overrides);
     if (same) continue;
     await tx
@@ -90,6 +92,7 @@ export async function undoLast(tx: Tx, tournamentId: number): Promise<string> {
         teamBId: r.teamBId,
         workTeamId: r.workTeamId,
         notBefore,
+        ...(r.minutes !== undefined ? { minutes: r.minutes } : {}),
         overrides: r.overrides,
       })
       .where(eq(matches.id, r.id));

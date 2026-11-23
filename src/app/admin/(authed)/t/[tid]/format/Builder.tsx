@@ -45,7 +45,7 @@ import {
   checkPlan,
   compactRange,
   newId,
-  poolSizes,
+  poolSizesOf,
   seedRange,
   srcLabel,
   swissGroups,
@@ -361,7 +361,7 @@ function ItemBody({ plan, item, teamName, courts }: { plan: FormatPlan; item: Pl
   if (!b) return null;
   const cn_ = (ids: number[]) => ids.map((id) => courts.find((c) => c.id === id)?.name.replace(/^Court /, "Ct ") ?? "?").join(", ");
   if (b.kind === "pools") {
-    const sizes = poolSizes(b.teams.length, b.poolCount);
+    const sizes = poolSizesOf(b);
     return (
       <div className="flex flex-col gap-1 text-sm">
         <span>

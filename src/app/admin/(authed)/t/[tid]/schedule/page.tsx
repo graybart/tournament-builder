@@ -7,6 +7,7 @@ import { findConflicts, findStageOrderIssues, stageGraph, type Conflict } from "
 import { db, type Tx } from "@/db/client";
 import { latestSnapshot } from "@/db/snapshots";
 import { defaultStageStart } from "@/db/schedule";
+import { getSiteSettings } from "@/db/site";
 import { formatTime, utcToZonedInput, zonedDate } from "@/lib/time";
 import { ScheduleBoard, type BoardMatch } from "./ScheduleBoard";
 import { clearScheduleForm, generateScheduleForm, renumberForm, setStageStartForm } from "./actions";
@@ -48,7 +49,8 @@ export default async function SchedulePage({
   const poolName = new Map(pools.map((p) => [p.id, `${prefix(p.stageId)}${p.name}`]));
   const stageName = new Map(stages.map((s) => [s.id, `${prefix(s.id)}${s.name}`]));
   const defaultCourts = division?.courtIds?.length ? division.courtIds : courts.map((c) => c.id);
-  const dur = t.settings.defaultMatchMinutes * 60_000;
+  const site = await getSiteSettings(db);
+  const dur = (m: { minutes: number | null }) => (m.minutes ?? site.defaultMatchMinutes) * 60_000;
 
   const conflicts = findConflicts(
     matches.map((m) => ({
@@ -61,7 +63,7 @@ export default async function SchedulePage({
       workTeamId: m.workTeamId,
       // Played matches use their real times; the rest use estimates.
       start: m.actualStart ?? m.estStart,
-      end: m.actualEnd ?? ((m.actualStart ?? m.estStart) ? new Date((m.actualStart ?? m.estStart)!.getTime() + dur) : null),
+      end: m.actualEnd ?? ((m.actualStart ?? m.estStart) ? new Date((m.actualStart ?? m.estStart)!.getTime() + dur(m)) : null),
     })),
     (id) => teamName.get(id) ?? "Unknown team",
   );
@@ -121,6 +123,7 @@ export default async function SchedulePage({
         time:
           (multiDay && m.estStart ? `${zonedDate(m.estStart, tz).slice(5)} ` : "") + formatTime(m.estStart, tz),
         notBeforeInput: m.notBefore ? utcToZonedInput(m.notBefore, tz) : null,
+        minutes: m.minutes ?? null,
         status: m.status,
         pinned: !!m.notBefore,
         severity: cs.some((c) => c.severity === "error") ? "error" : cs.length ? "warning" : null,
@@ -162,7 +165,7 @@ export default async function SchedulePage({
           poolMatches.length === 0 ? (
             <>
               Creates every round-robin match for each pool, puts each pool on its own court (extra pools follow on the least-busy courts), orders matches so teams get rest, and assigns work teams. You
-              can move anything afterward. {divisionPools.length} pools · about {t.settings.defaultMatchMinutes} min per match. Pool membership locks once the schedule exists.
+              can move anything afterward. {divisionPools.length} pools · about {site.defaultMatchMinutes} min per match. Pool membership locks once the schedule exists.
               {multi && " Courts already used by another division’s pool play get these matches after theirs."}
             </>
           ) : undefined
@@ -249,6 +252,7 @@ export default async function SchedulePage({
           </Section>
 
           <ScheduleBoard
+          defaultMinutes={site.defaultMatchMinutes}
             tid={t.id}
             courts={courts.map((c) => ({ id: c.id, name: c.name }))}
             matches={board}

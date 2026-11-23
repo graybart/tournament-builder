@@ -13,7 +13,10 @@ export default async function AdminHome({ searchParams }: { searchParams: FlashP
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight">Tournaments</h1>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Tournaments</h1>
+          <p className="text-sm text-muted-foreground">Live tournaments are listed on the public home page. Every tournament has its own link either way.</p>
+        </div>
         <Button asChild>
           <Link href="/admin/new">
             <Plus /> New tournament
@@ -46,16 +49,14 @@ export default async function AdminHome({ searchParams }: { searchParams: FlashP
                     )}
                   </span>
                 </Link>
-                {t.isActive ? (
-                  <Badge variant="success">Active on public site</Badge>
-                ) : (
-                  <form action={setActiveTournament}>
-                    <input type="hidden" name="id" value={t.id} />
-                    <SubmitButton variant="outline" size="sm" pendingText="Activating…">
-                      Make active
-                    </SubmitButton>
-                  </form>
-                )}
+                {t.isActive && <Badge variant="success">Live</Badge>}
+                <form action={setActiveTournament}>
+                  <input type="hidden" name="id" value={t.id} />
+                  <input type="hidden" name="live" value={t.isActive ? "0" : "1"} />
+                  <SubmitButton variant="outline" size="sm" pendingText={t.isActive ? "Taking offline…" : "Going live…"}>
+                    {t.isActive ? "Take off home page" : "Make live"}
+                  </SubmitButton>
+                </form>
               </Card>
             </li>
           ))}

@@ -42,6 +42,8 @@ export interface BoardMatch {
   work: string | null;
   time: string;
   notBeforeInput: string | null;
+  /** Own expected length; null = the site default. */
+  minutes: number | null;
   status: "scheduled" | "live" | "final";
   pinned: boolean;
   /** Moved off its computed court/position by hand. */
@@ -58,9 +60,11 @@ interface Props {
   pools: { id: number; name: string }[];
   /** Latest undoable hand edit, if any. */
   undo: { label: string; actor: string; ago: string } | null;
+  /** Site default match length (minutes). */
+  defaultMinutes: number;
 }
 
-export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Props) {
+export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaultMinutes }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [filter, setFilter] = useState<string>("all");
@@ -283,6 +287,7 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Prop
       )}
 
       <EditDialog
+        defaultMinutes={defaultMinutes}
         match={editing}
         teams={teams}
         courts={courts}
@@ -331,12 +336,14 @@ function EditDialog({
   courts,
   onClose,
   onSave,
+  defaultMinutes,
 }: {
   match: BoardMatch | null;
   teams: { id: number; name: string }[];
   courts: { id: number; name: string }[];
   onClose: () => void;
-  onSave: (edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null }, courtId: number | null) => void;
+  onSave: (edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null; minutes: number | null }, courtId: number | null) => void;
+  defaultMinutes: number;
 }) {
   const num = (v: FormDataEntryValue | null) => (v && v !== "" ? Number(v) : null);
   return (
@@ -354,6 +361,7 @@ function EditDialog({
                   teamBId: num(fd.get("teamB")),
                   workTeamId: num(fd.get("work")),
                   notBefore: (fd.get("notBefore") as string) || null,
+                  minutes: num(fd.get("minutes")),
                 },
                 num(fd.get("court")),
               );
@@ -403,6 +411,11 @@ function EditDialog({
               <FieldLabel htmlFor="edit-notBefore">Don’t start before (optional)</FieldLabel>
               <Input id="edit-notBefore" name="notBefore" type="datetime-local" defaultValue={match.notBeforeInput ?? ""} />
               <FieldDescription>Pins the earliest start; later matches on the court shift with it. Clear it to unpin.</FieldDescription>
+            </Field>
+            <Field className="gap-1.5">
+              <FieldLabel htmlFor="edit-minutes">Expected length (minutes)</FieldLabel>
+              <Input id="edit-minutes" name="minutes" type="number" min={5} max={600} inputMode="numeric" defaultValue={match.minutes ?? ""} placeholder={`${defaultMinutes} (default)`} className="w-40" />
+              <FieldDescription>Used for time estimates. Leave empty for the default of {defaultMinutes} minutes.</FieldDescription>
             </Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>

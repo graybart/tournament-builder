@@ -279,3 +279,20 @@ describe("placeMatches", () => {
     expect(q.get(2)).toContain(20);
   });
 });
+
+describe("per-match length", () => {
+  it("uses a match's own minutes, else the default", async () => {
+    const { estimateQueue } = await import("../queue");
+    const at = new Date("2030-01-01T09:00:00Z");
+    const est = estimateQueue(
+      [
+        { id: 1, status: "scheduled", notBefore: at, minutes: 30 },
+        { id: 2, status: "scheduled" },
+        { id: 3, status: "scheduled" },
+      ],
+      50,
+    );
+    expect(est.get(2)!.start.toISOString()).toBe("2030-01-01T09:30:00.000Z");
+    expect(est.get(3)!.start.toISOString()).toBe("2030-01-01T10:20:00.000Z");
+  });
+});

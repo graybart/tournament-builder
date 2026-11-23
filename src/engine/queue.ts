@@ -9,13 +9,8 @@ export interface QueueItem {
   notBefore?: Date | null;
   /** The match's stage start; nothing in that stage starts earlier. */
   stageStart?: Date | null;
-  /** Share of a normal match's length (a one-set match is about half). Default 1. */
-  length?: number;
-}
-
-/** Share of a normal match a format takes: one set is about half of a best-of-3 or two-set match. */
-export function lengthOf(format: { sets: number } | null | undefined): number {
-  return format && format.sets === 1 ? 0.5 : 1;
+  /** This match's expected length in minutes (default: the usual match length). */
+  minutes?: number | null;
 }
 
 export interface Estimate {
@@ -50,7 +45,7 @@ export function estimateQueue(items: QueueItem[], minutesPerMatch: number, now?:
     if (it.status === "final" && it.actualEnd) {
       end = it.actualEnd;
     } else {
-      end = new Date(start.getTime() + Math.round(minutesPerMatch * (it.length ?? 1)) * MIN);
+      end = new Date(start.getTime() + (it.minutes ?? minutesPerMatch) * MIN);
       if (now && it.status === "live" && end < now) end = now;
     }
     out.set(it.id, { start, end });
@@ -306,7 +301,7 @@ export function estimateSchedule(
       if (it.courtId !== null) continue;
       const d = derived(it);
       const startMs = Math.max(it.notBefore?.getTime() ?? 0, d?.getTime() ?? 0, it.stageStart?.getTime() ?? 0);
-      if (startMs) next.set(it.id, { start: new Date(startMs), end: new Date(startMs + Math.round(minutesPerMatch * (it.length ?? 1)) * MIN) });
+      if (startMs) next.set(it.id, { start: new Date(startMs), end: new Date(startMs + (it.minutes ?? minutesPerMatch) * MIN) });
     }
 
     const stable =
@@ -367,7 +362,7 @@ export function placeMatches(
       const prevEnd = idx > 0 ? (est.get(q[idx - 1]!)?.end.getTime() ?? 0) : 0;
       const start = Math.max(ready, prevEnd);
       const nextStart = idx < q.length ? (est.get(q[idx]!)?.start.getTime() ?? Infinity) : Infinity;
-      const push = Math.max(0, start + minutesPerMatch * MIN - nextStart);
+      const push = Math.max(0, start + (f.minutes ?? minutesPerMatch) * MIN - nextStart);
       if (!best || start < best.start || (start === best.start && push < best.push)) best = { court: c, idx, start, push };
     }
     if (!best) continue;

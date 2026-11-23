@@ -49,9 +49,23 @@ export const tournaments = pgTable("tournaments", {
   createdAt: createdAt(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  // Only one tournament may be active at a time.
-  uniqueIndex("one_active_tournament").on(t.isActive).where(sql`${t.isActive}`),
+  index("tournaments_active").on(t.isActive),
 ]);
+
+/** Settings for the whole site (one row, id 1). */
+export interface SiteSettings {
+  /** Expected length of a match when the match doesn't set its own, for time estimates. */
+  defaultMatchMinutes: number;
+  /** Minutes after which public pages show a stale-data warning. */
+  staleAfterMinutes: number;
+}
+export const DEFAULT_SITE_SETTINGS: SiteSettings = { defaultMatchMinutes: 50, staleAfterMinutes: 3 };
+
+export const siteSettings = pgTable("site_settings", {
+  id: integer().primaryKey().default(1),
+  settings: jsonb().$type<SiteSettings>().notNull(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
 
 export const divisions = pgTable(
   "divisions",
@@ -201,6 +215,8 @@ export const matches = pgTable(
     round: integer().notNull().default(1),
     /** Position within a bracket round (0-based). */
     bracketPos: integer(),
+    /** Expected length in minutes; null = the site default. */
+    minutes: integer(),
     /** Own format when it differs from the stage's (e.g. Swiss round 3 is one set). */
     matchFormat: jsonb().$type<MatchFormat>(),
     /** Short display name, e.g. "1A", "PI2", "B3". */
@@ -292,6 +308,7 @@ export const scheduleSnapshots = pgTable(
           teamBId: number | null;
           workTeamId: number | null;
           notBefore: string | null;
+          minutes?: number | null;
           overrides: Record<string, boolean>;
         }[]
       >()

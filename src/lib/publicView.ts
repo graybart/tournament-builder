@@ -344,7 +344,7 @@ export class View {
     const e = toDate(m.end);
     if (e) return e;
     const s = this.startOf(m);
-    return s ? new Date(s.getTime() + this.snap.tournament.minutesPerMatch * 60_000) : null;
+    return s ? new Date(s.getTime() + (m.min ?? this.snap.tournament.minutesPerMatch) * 60_000) : null;
   }
 
   streamOf(m: SnapMatch): string | null {
@@ -528,6 +528,7 @@ export function estimateTimes(snap: Snapshot, now: Date): Map<number, Estimate> 
       feeders: [m.aSrc, m.bSrc]
         .filter((s): s is Extract<SlotSource, { kind: "winner" | "loser" }> => !!s && (s.kind === "winner" || s.kind === "loser"))
         .map((s) => s.matchId),
+      minutes: m.min ?? null,
     })),
     snap.tournament.minutesPerMatch,
     now,

@@ -6,10 +6,11 @@ import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db/client";
 import { courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "@/db/schema";
 import { bump } from "@/db/mutate";
+import { getSiteSettings, saveSiteSettings } from "@/db/site";
 import { requireAdmin } from "@/lib/session";
 import { divisionFromForm } from "@/lib/division";
 import { createDivision, deleteDivision, matchDivision } from "@/db/divisions";
-import { ScheduleError } from "@/db/schedule";
+import { recomputeEstimates, ScheduleError } from "@/db/schedule";
 import { clamp, intOr, slugify, str, withFlash } from "@/lib/util";
 import { parseTeamList } from "@/engine/csv";
 import { orderBySeed, poolName, poolSizes, snakeDistribute } from "@/engine/pools";
@@ -70,37 +71,60 @@ export async function updateTournament(formData: FormData) {
   const name = str(formData.get("name"));
   const startDate = str(formData.get("startDate"));
   if (!name || !startDate) done(path, "Name and start date are required.", "error");
-  const slug = slugify(str(formData.get("slug")) || name);
-  const [clash] = await db
-    .select({ id: tournaments.id })
-    .from(tournaments)
-    .where(and(eq(tournaments.slug, slug), sql`${tournaments.id} <> ${t.id}`));
-  if (clash) done(path, `The link name "${slug}" is used by another tournament.`, "error");
 
   await db.transaction(async (tx) => {
     await tx
       .update(tournaments)
       .set({
         name,
-        slug,
         venue: str(formData.get("venue")),
         startDate,
         endDate: str(formData.get("endDate")) || startDate,
         about: str(formData.get("about")).slice(0, 20_000),
-        logoUrl: safeUrl(str(formData.get("logoUrl"))),
         settings: {
           ...t.settings,
           multiDivision: formData.get("multiDivision") === "on",
           format: (str(formData.get("format")) as TournamentFormat) || t.settings.format,
           advanceBestThirds: formData.get("advanceBestThirds") === "on",
-          defaultMatchMinutes: clamp(intOr(formData.get("defaultMatchMinutes"), 50), 10, 240),
-          staleAfterMinutes: clamp(intOr(formData.get("staleAfterMinutes"), 3), 1, 60),
         },
       })
       .where(eq(tournaments.id, t.id));
     await bump(tx, t.id);
   });
   done(path, "Settings saved.");
+}
+
+/**
+ * The "Public site" section: this tournament's link name and logo, plus site-wide settings
+ * (stale warning, default match length) that apply to every tournament.
+ */
+export async function updatePublicSite(formData: FormData) {
+  const t = await ctx(formData);
+  const path = `/admin/t/${t.id}`;
+  const slug = slugify(str(formData.get("slug")) || t.name);
+  const [clash] = await db
+    .select({ id: tournaments.id })
+    .from(tournaments)
+    .where(and(eq(tournaments.slug, slug), sql`${tournaments.id} <> ${t.id}`));
+  if (clash) done(path, `The link name "${slug}" is used by another tournament.`, "error");
+  await db.transaction(async (tx) => {
+    await tx.update(tournaments).set({ slug, logoUrl: safeUrl(str(formData.get("logoUrl"))) }).where(eq(tournaments.id, t.id));
+    const before = await getSiteSettings(tx);
+    const next = {
+      defaultMatchMinutes: clamp(intOr(formData.get("defaultMatchMinutes"), before.defaultMatchMinutes), 5, 600),
+      staleAfterMinutes: clamp(intOr(formData.get("staleAfterMinutes"), before.staleAfterMinutes), 1, 60),
+    };
+    await saveSiteSettings(tx, next);
+    if (next.defaultMatchMinutes !== before.defaultMatchMinutes || next.staleAfterMinutes !== before.staleAfterMinutes) {
+      // Every tournament's estimates and public pages depend on these.
+      const all = await tx.select({ id: tournaments.id }).from(tournaments);
+      for (const x of all) {
+        if (next.defaultMatchMinutes !== before.defaultMatchMinutes) await recomputeEstimates(tx, x.id);
+        await bump(tx, x.id);
+      }
+    } else await bump(tx, t.id);
+  });
+  done(`${path}#public-site`, "Public site settings saved.");
 }
 
 export async function updatePoolStage(formData: FormData) {

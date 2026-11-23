@@ -104,6 +104,7 @@ export function gtClassicPlan(courtIds: number[], opts: { times?: Partial<Record
       format: GT_FORMATS.pool,
       tiebreakers: ["matchWins", "pointDiff"],
       crossPool: ["matchWins", "setPct", "pointDiff"],
+      minutes: opts.poolEvery ?? 45,
     },
     {
       id: SW,
@@ -114,6 +115,7 @@ export function gtClassicPlan(courtIds: number[], opts: { times?: Partial<Record
       eliminateAtLosses: 2,
       avoidRematches: opts.avoidRematches ?? true,
       ranking: { mode: "tiers", tiebreakers: ["pointDiff", "setPct"], separateFinalOpponents: true },
+      minutes: 60,
       rounds: [
         {
           pairing: "fold",
@@ -134,6 +136,7 @@ export function gtClassicPlan(courtIds: number[], opts: { times?: Partial<Record
         {
           pairing: "draw",
           format: GT_FORMATS.oneSet,
+          minutes: 30,
           waves: [
             { label: "3A", group: { wins: 1, losses: 1 }, start: T.r3a, courtIds: [c1, c2, c3, c4], refs: { kind: "wave", round: 2, wave: 0, result: "loser" } },
             { label: "3B", group: { wins: 2, losses: 0 }, start: T.r3b, courtIds: [c2, c4], refs: { kind: "teams", teams: [X(4), Y(4)] } },
@@ -149,6 +152,7 @@ export function gtClassicPlan(courtIds: number[], opts: { times?: Partial<Record
       thirdPlace: false,
       roundsToPlay: 1,
       format: GT_FORMATS.oneSet,
+      minutes: 30,
       roundFormats: [],
       rounds: [{ start: T.playIn, courtIds: [] }],
       guard: null,

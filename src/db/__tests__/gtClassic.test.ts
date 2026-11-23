@@ -46,7 +46,7 @@ describe.skipIf(!url)("GT Classic format", () => {
   async function setup(tx: Tx) {
     const [t] = await tx
       .insert(tournaments)
-      .values({ slug: `gt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: "GT", startDate: "2030-06-01", endDate: "2030-06-01", settings: { ...DEFAULT_SETTINGS, defaultMatchMinutes: 45 } })
+      .values({ slug: `gt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: "GT", startDate: "2030-06-01", endDate: "2030-06-01", settings: DEFAULT_SETTINGS })
       .returning();
     const cs = await tx
       .insert(courts)

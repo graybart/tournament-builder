@@ -168,15 +168,19 @@ export async function createTournament(formData: FormData) {
   redirect(withFlash(`/admin/t/${tid}/teams`, `Tournament created${notes.length ? ` (${notes.join("; ")})` : ""}. Review teams and pools next.`));
 }
 
+/** Put a tournament on the public home page (several can be live at once) or take it off. */
 export async function setActiveTournament(formData: FormData) {
   await requireAdmin();
   const id = intOr(formData.get("id"), 0);
+  const live = formData.get("live") !== "0";
+  const [t] = await db.select({ name: tournaments.name }).from(tournaments).where(eq(tournaments.id, id));
+  if (!t) redirect("/admin");
   await db.transaction(async (tx) => {
-    await tx.update(tournaments).set({ isActive: false }).where(eq(tournaments.isActive, true));
-    await tx.update(tournaments).set({ isActive: true }).where(eq(tournaments.id, id));
+    await tx.update(tournaments).set({ isActive: live }).where(eq(tournaments.id, id));
     await bump(tx, id);
   });
-  redirect(withFlash("/admin", "Active tournament updated."));
+  const back = str(formData.get("back"));
+  redirect(withFlash(back.startsWith("/admin") ? back : "/admin", live ? `“${t.name}” is live.` : `“${t.name}” is no longer live.`));
 }
 
 export async function deleteTournament(formData: FormData) {

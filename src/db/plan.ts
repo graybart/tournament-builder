@@ -135,6 +135,7 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
               teamASource: { kind: "team" },
               teamBSource: { kind: "team" },
               workTeamId: ref ? (members[ref - 1] ?? null) : null,
+              minutes: b.minutes ?? null,
             })
             .returning({ id: matches.id });
           const court = b.courtIds.length ? b.courtIds[i % b.courtIds.length]! : null;
@@ -155,8 +156,10 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
         ranking: b.ranking,
         dependsOn: deps,
         planBlock: b.id,
+        matchMinutes: b.minutes ?? null,
         roundConfigs: b.rounds.map((r) => ({
           format: r.format,
+          minutes: r.minutes ?? null,
           waves: r.waves.map((w) => ({
             label: w.label,
             schedule: { start: w.start, courtIds: w.courtIds },
@@ -207,7 +210,7 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
         indexInRound.set(m.round, j + 1);
         const o = b.matches[m.key] ?? {};
         const r = b.rounds[m.round - 1];
-        await tx.update(matches).set({ label: m.label }).where(eq(matches.id, id));
+        await tx.update(matches).set({ label: m.label, minutes: o.minutes ?? r?.minutes ?? b.minutes ?? null }).where(eq(matches.id, id));
         const court = o.courtId ?? (r?.courtIds.length ? r.courtIds[j % r.courtIds.length]! : null);
         const start = o.start !== undefined && o.start !== null ? o.start : (r?.start ?? null);
         if (court) placements.push({ id, courtId: court, notBefore: at(start) });

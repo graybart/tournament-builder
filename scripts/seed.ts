@@ -136,10 +136,9 @@ async function seedGtClassic() {
   await db.transaction(async (tx) => {
     const T = tx as unknown as Tx;
     await tx.delete(tournaments).where(eq(tournaments.slug, GT));
-    await tx.update(tournaments).set({ isActive: false }).where(eq(tournaments.isActive, true));
     const [t] = await tx
       .insert(tournaments)
-      .values({ slug: GT, name: "GT Classic (demo)", venue: "CRC, Georgia Tech", startDate: date, endDate: date, isActive: true, settings: { ...DEFAULT_SETTINGS, defaultMatchMinutes: 45 }, revision: 1 })
+      .values({ slug: GT, name: "GT Classic (demo)", venue: "CRC, Georgia Tech", startDate: date, endDate: date, isActive: true, settings: DEFAULT_SETTINGS, revision: 1 })
       .returning();
     await tx.insert(courts).values(Array.from({ length: 6 }, (_, i) => ({ tournamentId: t!.id, name: `Court ${i + 1}`, sortOrder: i })));
     const [div] = await tx.insert(divisions).values({ tournamentId: t!.id, name: "Open", code: "", sortOrder: 0, courtIds: [] }).returning();
@@ -200,7 +199,6 @@ async function seedGtClassic() {
 
 await db.transaction(async (tx) => {
   await tx.delete(tournaments).where(eq(tournaments.slug, SLUG));
-  await tx.update(tournaments).set({ isActive: false }).where(eq(tournaments.isActive, true));
 
   const [t] = await tx
     .insert(tournaments)

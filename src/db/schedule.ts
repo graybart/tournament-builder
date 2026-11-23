@@ -4,7 +4,8 @@ import { and, asc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
 import type { Tx } from "./client";
 import { bracketSeeds, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
 import { planPoolStage } from "@/engine/schedule";
-import { estimateSchedule, lengthOf, stageGraph } from "@/engine/queue";
+import { estimateSchedule, stageGraph } from "@/engine/queue";
+import { getSiteSettings } from "./site";
 import type { BracketSlot, BracketStageConfig, PoolStageConfig, SlotSource, SwissStageConfig } from "@/engine/types";
 
 type MatchRow = typeof matches.$inferSelect;
@@ -72,7 +73,7 @@ export async function recomputeEstimates(tx: Tx, tournamentId: number) {
   const stageIds = await stageIdsOf(tx, tournamentId);
   if (stageIds.length === 0) return;
   const rows = await tx
-    .select({ m: matches, stageStart: stages.startsAt, stageFormat: stages.matchFormat })
+    .select({ m: matches, stageStart: stages.startsAt })
     .from(matches)
     .innerJoin(stages, eq(stages.id, matches.stageId))
     .where(inArray(matches.stageId, stageIds));
@@ -93,9 +94,9 @@ export async function recomputeEstimates(tx: Tx, tournamentId: number) {
       queueOrder: r.m.queueOrder,
       stageId: r.m.stageId,
       feeders: [...feedersOf(r.m), ...(lineFeeders.byMatch.get(r.m.id) ?? [])],
-      length: lengthOf(r.m.matchFormat ?? r.stageFormat),
+      minutes: r.m.minutes,
     })),
-    t.settings.defaultMatchMinutes,
+    (await getSiteSettings(tx)).defaultMatchMinutes,
     undefined,
     ancestors,
   );
@@ -449,6 +450,8 @@ export interface MatchEdit {
   teamBId: number | null;
   workTeamId: number | null;
   notBefore: Date | null;
+  /** Expected length; null = site default; undefined = leave as is. */
+  minutes?: number | null;
 }
 
 /** Manual override of a match's teams, work team, or pinned time. */
@@ -468,6 +471,7 @@ export async function updateMatchDetails(tx: Tx, tournamentId: number, matchId: 
       teamBId: edit.teamBId,
       workTeamId: edit.workTeamId,
       notBefore: edit.notBefore,
+      ...(edit.minutes !== undefined ? { minutes: edit.minutes } : {}),
       overrides: {
         ...m.overrides,
         ...(teamsChanged ? { teams: true } : {}),

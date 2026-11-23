@@ -13,9 +13,9 @@ export async function getTournament(id: number) {
   return t ?? null;
 }
 
-export async function getActiveTournament() {
-  const [t] = await db.select().from(tournaments).where(eq(tournaments.isActive, true));
-  return t ?? null;
+/** Tournaments shown on the public home page (several can be live at once). */
+export async function getLiveTournaments() {
+  return db.select().from(tournaments).where(eq(tournaments.isActive, true)).orderBy(asc(tournaments.startDate), asc(tournaments.name));
 }
 
 /**

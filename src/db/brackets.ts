@@ -26,6 +26,7 @@ import {
   type SwissStageConfig,
 } from "@/engine/types";
 import { poolStandings } from "@/lib/poolStandings";
+import { getSiteSettings } from "./site";
 import { bracketDeps, buildResolver, guardSeeds, swissFinalOrder, type Resolver } from "./format";
 
 type Stage = typeof stages.$inferSelect;
@@ -169,6 +170,7 @@ export async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: numb
     queueOrder: fresh.has(r.m.id) ? null : planned ? r.m.plannedQueueOrder : r.m.queueOrder,
     stageId: r.m.stageId,
     feeders: feedersOf(r.m),
+    minutes: r.m.minutes,
   });
   const byId = new Map(rows.map((r) => [r.m.id, r]));
   // Keep a division on its own courts: its usual courts, else the courts its pool play used.
@@ -195,7 +197,7 @@ export async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: numb
     rows.filter((r) => !fresh.has(r.m.id)).map((r) => toItem(r, true)),
     matchIds.map((id) => toItem(byId.get(id)!, true)),
     courtRows.map((c) => c.id),
-    t?.settings.defaultMatchMinutes ?? 50,
+    (await getSiteSettings(tx)).defaultMatchMinutes,
     ancestors,
     allowed,
   );

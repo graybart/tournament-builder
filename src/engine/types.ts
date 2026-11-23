@@ -72,10 +72,10 @@ export interface TournamentSettings {
   format: TournamentFormat;
   /** Allow "best Nth-place teams across pools" to advance (compared by ratios). */
   advanceBestThirds: boolean;
-  /** Estimated length of one match, used for court-queue time estimates. */
-  defaultMatchMinutes: number;
-  /** Minutes after which public pages show a stale-data warning. */
-  staleAfterMinutes: number;
+  /** @deprecated Moved to site settings (default) and each match's own minutes. */
+  defaultMatchMinutes?: number;
+  /** @deprecated Moved to site settings. */
+  staleAfterMinutes?: number;
   /** Several divisions (e.g. 18 Open, 16 Club). Off: one division and no division picker anywhere. */
   multiDivision?: boolean;
 }
@@ -83,8 +83,6 @@ export interface TournamentSettings {
 export const DEFAULT_SETTINGS: TournamentSettings = {
   format: "pool_bracket",
   advanceBestThirds: false,
-  defaultMatchMinutes: 50,
-  staleAfterMinutes: 3,
 };
 
 /** When and where a round (or wave) is played. */
@@ -137,6 +135,8 @@ export interface SwissRoundConfig {
   format?: MatchFormat | null;
   /** Waves in play order. Round 1: pairs alternate between waves. Later rounds: one wave per record group, fewest wins first. */
   waves?: SwissWave[];
+  /** Expected minutes per match this round. */
+  minutes?: number | null;
 }
 
 /** A proposed (not yet published) draw for the next round. */
@@ -149,6 +149,8 @@ export interface SwissDraw {
 export interface SwissStageConfig {
   /** Format-builder block this stage was built from. */
   planBlock?: string;
+  /** Expected minutes per match (rounds can override). */
+  matchMinutes?: number | null;
   rounds: number;
   tiebreakers: TiebreakerKey[];
   /** Stage whose results set the initial Swiss order (the pool stage). Not used with `entry`. */

@@ -121,7 +121,7 @@ export async function moveMatchAction(
 export async function updateMatchAction(
   tid: number,
   matchId: number,
-  edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null },
+  edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null; minutes?: number | null },
   /** When the edit dialog also changes the court, do both as one undoable step. */
   moveToCourt?: number | null,
 ): Promise<ActionResult> {
@@ -135,6 +135,7 @@ export async function updateMatchAction(
       teamBId: edit.teamBId,
       workTeamId: edit.workTeamId,
       notBefore: edit.notBefore ? zonedToUtc(edit.notBefore, t.timezone) : null,
+      minutes: edit.minutes === undefined ? undefined : edit.minutes && edit.minutes > 0 ? Math.min(600, Math.round(edit.minutes)) : null,
     });
     if (moveToCourt !== undefined && moveToCourt !== m?.courtId) {
       await moveMatch(tx, tid, matchId, moveToCourt, null);

@@ -4,7 +4,9 @@ import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { TiebreakerEditor } from "@/components/TiebreakerEditor";
 import { deleteTournament } from "../../../actions";
-import { addDivision, removeDivision, updateCourts, updateDivision, updatePoolStage, updateTournament } from "./actions";
+import { addDivision, removeDivision, updateCourts, updateDivision, updatePoolStage, updatePublicSite, updateTournament } from "./actions";
+import { getSiteSettings } from "@/db/site";
+import { db } from "@/db/client";
 import { CourtsEditor } from "@/components/CourtsEditor";
 import { divisionCode, getDivisionContext } from "@/lib/division";
 import type { PoolStageConfig } from "@/engine/types";
@@ -33,6 +35,7 @@ export default async function SettingsPage({
   const teamCount = (divId: number) => setup.teams.filter((x) => x.divisionId === divId).length;
   const s = t.settings;
   const poolConfig = poolStage?.config as PoolStageConfig | undefined;
+  const site = await getSiteSettings(db);
 
   return (
     <div className="flex flex-col gap-5">
@@ -45,11 +48,6 @@ export default async function SettingsPage({
             <Field>
               <FieldLabel htmlFor="name">Name</FieldLabel>
               <Input id="name" name="name" defaultValue={t.name} required />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="slug">Public link name</FieldLabel>
-              <Input id="slug" name="slug" defaultValue={t.slug} pattern="[a-z0-9\-]+" />
-              <FieldDescription>Public pages live at /{t.slug}. Lowercase letters, numbers, dashes.</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="venue">Venue</FieldLabel>
@@ -93,28 +91,47 @@ export default async function SettingsPage({
               label="Several divisions in this tournament"
               description="Adds a division picker here and on the public site. Leave off for a single division."
             />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="defaultMatchMinutes">Estimated minutes per match</FieldLabel>
-                <Input id="defaultMatchMinutes" name="defaultMatchMinutes" type="number" min={10} max={240} defaultValue={s.defaultMatchMinutes} />
-                <FieldDescription>Used for court-queue time estimates.</FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="staleAfterMinutes">Stale warning after (minutes)</FieldLabel>
-                <Input id="staleAfterMinutes" name="staleAfterMinutes" type="number" min={1} max={60} defaultValue={s.staleAfterMinutes} />
-                <FieldDescription>Public pages warn when they haven’t refreshed for this long.</FieldDescription>
-              </Field>
-            </div>
             <Field>
               <FieldLabel htmlFor="about">About this event</FieldLabel>
               <Textarea id="about" name="about" rows={6} defaultValue={t.about} placeholder={"Location, contacts, rules, parking…\nLinks like https://example.com become clickable."} />
               <FieldDescription>Shown on the public “About Event” page.</FieldDescription>
             </Field>
+            <SubmitButton className="self-start">Save event settings</SubmitButton>
+          </FieldGroup>
+        </Section>
+      </form>
+
+      <form action={updatePublicSite} id="public-site">
+        <Section title="Public site" description="How this tournament appears to the public, and site-wide settings.">
+          <input type="hidden" name="tid" value={t.id} />
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="slug">Public link name</FieldLabel>
+              <Input id="slug" name="slug" defaultValue={t.slug} pattern="[a-z0-9\-]+" />
+              <FieldDescription>Public pages live at /{t.slug}. Lowercase letters, numbers, dashes.</FieldDescription>
+            </Field>
             <Field>
               <FieldLabel htmlFor="logoUrl">Logo image link (optional)</FieldLabel>
               <Input id="logoUrl" name="logoUrl" type="url" inputMode="url" placeholder="https://…/logo.png" defaultValue={t.logoUrl} />
             </Field>
-            <SubmitButton className="self-start">Save event settings</SubmitButton>
+            <FieldSet className="gap-3 rounded-lg border border-dashed p-3">
+              <FieldLegend className="mb-0 text-sm">
+                Every tournament <Badge variant="secondary">Site-wide</Badge>
+              </FieldLegend>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="staleAfterMinutes">Stale warning after (minutes)</FieldLabel>
+                  <Input id="staleAfterMinutes" name="staleAfterMinutes" type="number" min={1} max={60} defaultValue={site.staleAfterMinutes} />
+                  <FieldDescription>Public pages warn when they haven’t refreshed for this long.</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="defaultMatchMinutes">Default minutes per match</FieldLabel>
+                  <Input id="defaultMatchMinutes" name="defaultMatchMinutes" type="number" min={5} max={600} defaultValue={site.defaultMatchMinutes} />
+                  <FieldDescription>For time estimates when a match doesn’t set its own length (set per stage or round in the Tournament Builder, or per match on the Schedule tab).</FieldDescription>
+                </Field>
+              </div>
+            </FieldSet>
+            <SubmitButton className="self-start">Save public site settings</SubmitButton>
           </FieldGroup>
         </Section>
       </form>
@@ -246,7 +263,13 @@ export default async function SettingsPage({
             <FieldLabel htmlFor="confirmName">Type “{t.name}” to confirm</FieldLabel>
             <Input id="confirmName" name="confirmName" autoComplete="off" />
           </Field>
-          <SubmitButton variant="destructive" className="self-start" pendingText="Deleting…">
+          <SubmitButton
+            variant="destructive"
+            className="self-start"
+            pendingText="Deleting…"
+            confirm={`Delete “${t.name}” and every team, match and score in it? This can’t be undone.`}
+            confirmLabel="Delete tournament"
+          >
             Delete permanently
           </SubmitButton>
         </Section>
