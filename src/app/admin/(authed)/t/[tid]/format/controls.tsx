@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { srcKey, type Src, type SrcOption } from "@/engine/plan";
+import { srcKey, type Src, type SrcOption, type WaveRef } from "@/engine/plan";
 import { TIEBREAKER_LABELS, type MatchFormat, type TiebreakerKey } from "@/engine/types";
 import { describeFormat } from "@/lib/formats";
 
@@ -30,7 +30,7 @@ export function Labeled({ label, htmlFor, children, className, hint }: { label: 
 }
 
 /** A grouped select of team sources. */
-export function SourceSelect({
+export function SourceSelect<T extends WaveRef = Src>({
   value,
   options,
   onChange,
@@ -39,9 +39,9 @@ export function SourceSelect({
   noneLabel = "—",
   className,
 }: {
-  value: Src | null;
-  options: SrcOption[];
-  onChange: (s: Src | null) => void;
+  value: T | null;
+  options: { src: T; label: string; group: string }[];
+  onChange: (s: T | null) => void;
   id?: string;
   allowNone?: boolean;
   noneLabel?: string;

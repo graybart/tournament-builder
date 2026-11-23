@@ -64,7 +64,7 @@ export async function setPoolOverrideAction(tid: number, poolId: number, order: 
       await setPoolOverride(tx, tid, poolId, order && order.length ? order.map(Number) : null);
       await bump(tx, tid);
     });
-    revalidatePath(`/admin/t/${tid}/pools`);
+    revalidatePath(`/admin/t/${tid}/format`);
     return { ok: true as const };
   } catch (e) {
     if (e instanceof ScheduleError) return { ok: false as const, message: e.message };

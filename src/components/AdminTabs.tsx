@@ -11,7 +11,7 @@ export function AdminTabs({ tid }: { tid: number }) {
   const tabs = [
     { href: base, label: "Settings", icon: Settings, also: [] as string[] },
     { href: `${base}/teams`, label: "Teams", icon: Users, also: [] },
-    { href: `${base}/format`, label: "Tournament Preferences", icon: Workflow, also: [`${base}/pools`, `${base}/brackets`] },
+    { href: `${base}/format`, label: "Tournament Builder", icon: Workflow, also: [`${base}/pools`, `${base}/brackets`] },
     { href: `${base}/schedule`, label: "Schedule", icon: CalendarClock, also: [] },
     { href: `${base}/scores`, label: "Scores", icon: ClipboardPen, also: [`${base}/audit`] },
     { href: `${base}/boards`, label: "Boards", icon: Radio, also: [] },

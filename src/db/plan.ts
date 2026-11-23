@@ -11,7 +11,7 @@ import {
   buildOrder,
   checkPlan,
   poolNameOf,
-  snake,
+  poolGroups,
   standardOrder,
   type FormatPlan,
   type Src,
@@ -93,7 +93,10 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
   const order = buildOrder(plan);
 
   for (const b of order) {
-    const deps = blockInputs(b, { buildDeps: true }).map((id) => stageOf.get(id)).filter((x): x is number => !!x);
+    // Stages this one waits on for its teams. Refs don't count: a Swiss whose late wave is reffed
+    // by pool teams doesn't wait for pool play to finish.
+    const teamInputs = b.kind === "swiss" ? [...new Set(b.teams.flatMap((x) => ("block" in x ? [x.block] : [])))] : blockInputs(b, { buildDeps: true });
+    const deps = teamInputs.map((id) => stageOf.get(id)).filter((x): x is number => !!x);
     if (b.kind === "pools") {
       const cfg: PoolStageConfig = {
         roundRobin: "full",
@@ -101,10 +104,12 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
         crossPool: b.crossPool,
         order: b.order,
         slotMinutes: b.every,
+        planBlock: b.id,
       };
       await tx.update(stages).set({ name: b.name, matchFormat: b.format, config: cfg, startsAt: at(b.start) }).where(eq(stages.id, poolStage!.id));
       stageOf.set(b.id, poolStage!.id);
-      const groups = snake(b.teams.map(teamOf), b.poolCount);
+      const all = b.teams.map(teamOf);
+      const groups = poolGroups(b).map((g) => g.map((i) => all[i]!));
       const created = await tx
         .insert(pools)
         .values(groups.map((_, i) => ({ stageId: poolStage!.id, name: poolNameOf(b, i), sortOrder: i })))
@@ -149,13 +154,20 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
         avoidRematches: b.avoidRematches,
         ranking: b.ranking,
         dependsOn: deps,
+        planBlock: b.id,
         roundConfigs: b.rounds.map((r) => ({
           format: r.format,
           waves: r.waves.map((w) => ({
             label: w.label,
             schedule: { start: w.start, courtIds: w.courtIds },
+            group: w.group ?? null,
             refs: (w.refs.kind === "teams"
-              ? { kind: "slots", slots: w.refs.teams.map(toSlot) }
+              ? {
+                  kind: "each",
+                  refs: w.refs.teams.map((x) =>
+                    !x ? null : x.kind === "swissMatch" ? { round: x.round, wave: x.wave, match: x.match, result: x.result } : { slot: toSlot(x) },
+                  ),
+                }
               : w.refs.kind === "wave"
                 ? { kind: "wave", round: w.refs.round, wave: w.refs.wave, result: w.refs.result }
                 : { kind: "none" }) satisfies RefRule,
@@ -180,6 +192,7 @@ export async function applyPlan(tx: Tx, tournamentId: number, divisionId: number
         sourceStageId: deps[0] ?? poolStage!.id,
         dependsOn: deps.slice(1),
         rematchGuard: b.guard,
+        planBlock: b.id,
       });
       await tx.update(stages).set({ sortOrder: sort++ }).where(eq(stages.id, created.stage.id));
       stageOf.set(b.id, created.stage.id);

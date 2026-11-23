@@ -9,6 +9,7 @@ import { ScheduleError } from "@/db/schedule";
 import { divisions } from "@/db/schema";
 import { clearSnapshots } from "@/db/snapshots";
 import { discardDraw, proposeDraw, publishDraw, setDrawPairs, startDrawSwiss } from "@/db/format";
+import { reseedBracket, resolveReview, setSeed, unpinTeams } from "@/db/brackets";
 import { applyPlan, savePlan } from "@/db/plan";
 import { requireAdmin } from "@/lib/session";
 import { intOr, str, withFlash } from "@/lib/util";
@@ -64,8 +65,9 @@ async function run(formData: FormData, fn: (tx: Tx, tid: number) => Promise<stri
     kind = "error";
   }
   revalidatePath(`/admin/t/${tid}`, "layout");
-  const anchor = str(formData.get("anchor"));
-  redirect(withFlash(`/admin/t/${tid}/format`, msg, kind) + (anchor ? `#${anchor}` : ""));
+  // Reopen the stage's live panel the action came from.
+  const open = str(formData.get("open"));
+  redirect(withFlash(`/admin/t/${tid}/format${open ? `?open=${encodeURIComponent(open)}&tab=live` : ""}`, msg, kind));
 }
 
 const stageId = (fd: FormData) => intOr(fd.get("stageId"), 0);
@@ -108,5 +110,40 @@ export async function discardDrawForm(formData: FormData) {
   await run(formData, async (tx, tid) => {
     await discardDraw(tx, tid, stageId(formData));
     return "Draw discarded.";
+  });
+}
+
+// ---------- live bracket lines ----------
+
+export async function setLineTeamForm(formData: FormData) {
+  await run(formData, async (tx, tid) => {
+    const team = intOr(formData.get("teamId"), 0);
+    const seed = intOr(formData.get("seed"), 0);
+    await setSeed(tx, tid, stageId(formData), seed, team || null);
+    return team ? `Line ${seed} set by hand.` : `Line ${seed} cleared.`;
+  });
+}
+
+export async function autoLinesForm(formData: FormData) {
+  await run(formData, async (tx, tid) => {
+    const reset = formData.get("reset") === "1";
+    await reseedBracket(tx, tid, stageId(formData), reset);
+    return reset ? "Every line follows its source again." : "Lines updated from current results (hand-set lines kept).";
+  });
+}
+
+export async function reviewForm(formData: FormData) {
+  const session = await requireAdmin();
+  await run(formData, async (tx, tid) => {
+    const action = str(formData.get("action")) === "accept" ? "accept" : "keep";
+    await resolveReview(tx, tid, intOr(formData.get("matchId"), 0), action, session.name);
+    return action === "accept" ? "Scores cleared; the bracket filled in the correct teams." : "Kept as played; teams pinned.";
+  });
+}
+
+export async function unpinForm(formData: FormData) {
+  await run(formData, async (tx, tid) => {
+    await unpinTeams(tx, tid, intOr(formData.get("matchId"), 0));
+    return "Teams are automatic again.";
   });
 }

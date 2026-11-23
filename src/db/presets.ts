@@ -127,16 +127,16 @@ export function gtClassicPlan(courtIds: number[], opts: { times?: Partial<Record
           pairing: "draw",
           format: null,
           waves: [
-            { label: "2A", start: T.r2a, courtIds: [c1, c2, c3, c4], refs: { kind: "wave", round: 1, wave: 0, result: "winner" } },
-            { label: "2B", start: T.r2b, courtIds: [c1, c2, c3, c4], refs: { kind: "wave", round: 2, wave: 0, result: "winner" } },
+            { label: "2A", group: { wins: 0, losses: 1 }, start: T.r2a, courtIds: [c1, c2, c3, c4], refs: { kind: "wave", round: 1, wave: 0, result: "winner" } },
+            { label: "2B", group: { wins: 1, losses: 0 }, start: T.r2b, courtIds: [c1, c2, c3, c4], refs: { kind: "wave", round: 2, wave: 0, result: "winner" } },
           ],
         },
         {
           pairing: "draw",
           format: GT_FORMATS.oneSet,
           waves: [
-            { label: "3A", start: T.r3a, courtIds: [c1, c2, c3, c4], refs: { kind: "wave", round: 2, wave: 0, result: "loser" } },
-            { label: "3B", start: T.r3b, courtIds: [c2, c4], refs: { kind: "teams", teams: [X(4), Y(4)] } },
+            { label: "3A", group: { wins: 1, losses: 1 }, start: T.r3a, courtIds: [c1, c2, c3, c4], refs: { kind: "wave", round: 2, wave: 0, result: "loser" } },
+            { label: "3B", group: { wins: 2, losses: 0 }, start: T.r3b, courtIds: [c2, c4], refs: { kind: "teams", teams: [X(4), Y(4)] } },
           ],
         },
       ],

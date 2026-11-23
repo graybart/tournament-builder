@@ -146,10 +146,13 @@ pnpm db:seed --divisions                   # two divisions: Men's (22 teams, Cou
   round is generated at a time once the previous round is final; odd counts get a bye (never twice for the
   same team). Brackets can be seeded from the Swiss standings.
 
-## Formats (Tournament Preferences → Format builder)
+## Formats (Tournament Builder)
 
-The admin tabs are Settings, Teams, Tournament Preferences (Format builder, Pools, Brackets, and
-a link to public standings), Schedule, Scores (with the edit Log) and Boards.
+The admin tabs are Settings, Teams, Tournament Builder, Schedule, Scores (with the edit Log) and
+Boards. Everything about a division's format lives in the Tournament Builder: click a stage to set
+it up (**Setup**: who's in it, pools by snake or by hand, courts, times, scoring, refs) and, once
+built, to run it (**Live**: Swiss draws, pool standings and ties, bracket lines set by hand,
+matches to review). A banner lists stages that need you (e.g. "Round 2 is ready to draw").
 
 The format builder describes a division's day as a **plan**: rounds of the day, each holding
 stages (pools, a Swiss, or brackets). Every team slot says where its team comes from: a division
@@ -166,14 +169,16 @@ twice or teams whose day ends early.
 
 - **Swiss is a stage type:**
   - round 1 is the top half vs the bottom half (or 1v2, 3v4…), split into waves;
-  - each later round is a **draw** within W-L groups, one wave per group, fewest wins first. Each round can have its own scoring;
+  - each later round is a **draw** within W-L groups. Each wave can name the group it plays (2A = 0-1, 2B = 1-0), otherwise groups fill waves fewest wins first. Each round can have its own scoring;
+  - wave refs can be set per match from any source, including earlier Swiss matches ("Loser of 1A match 2"), or as "same court slot of an earlier wave";
   - teams can stop after N losses, and the final order can be tiered (wins×10, +1 for the top group of the last round);
   - live draws run below the builder: **Draw**, edit pairs to match the physical draw or re-draw a group, then **Publish**.
 - **Brackets:**
   - any line source, plus a play-in option (play only the first N rounds);
   - per-round scoring and per-round times and courts, with overrides per match;
   - a **rematch guard** moves the lines you pick with the fewest moves, so first-round opponents haven't met before (or weren't in the same pool).
-- **Scoring options:** "start at" (e.g. 4-4; enter totals) and a cap (e.g. 29).
+- **Scoring options:** "start at" (e.g. 4-4; enter totals) and a cap (e.g. 29). One-set matches are estimated at half a normal match's length.
+- **Timing:** a bracket waits only for the matches that decide its lines. With elimination, a Swiss's bottom places (e.g. 13th–16th of 16 at 2 losses) are settled once those teams are out, so a play-in using them can run alongside the last Swiss round.
 
 Seed a demo built from a GT Classic plan: `pnpm db:seed --format gt-classic` (Swiss round 1 played, draw 1 ready).
 Add `--played all` to play out the whole day.

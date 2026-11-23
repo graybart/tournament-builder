@@ -10,6 +10,7 @@ import { guardLines } from "@/engine/guard";
 import { seedFromPools, slotLabel } from "@/engine/seeding";
 import type { StandingRow } from "@/engine/standings";
 import { swissPairings } from "@/engine/swiss";
+import { waveOfGroups } from "@/engine/swissDraw";
 import { alternateWaves, foldPairs, randomDraw, recordGroups, rng, separateFinalOpponent, tierOrder } from "@/engine/swissDraw";
 import type {
   BracketSlot,
@@ -444,6 +445,13 @@ function refSource(rule: RefRule | undefined, i: number, waveMatches: (round: nu
     const s = rule.slots[i];
     return s ? { kind: "slot", slot: s } : null;
   }
+  if (rule.kind === "each") {
+    const r = rule.refs[i];
+    if (!r) return null;
+    if ("slot" in r) return { kind: "slot", slot: r.slot };
+    const id = waveMatches(r.round, r.wave)[r.match - 1];
+    return id ? { kind: r.result, matchId: id } : null;
+  }
   const id = waveMatches(rule.round, rule.wave)[i];
   return id ? { kind: rule.result, matchId: id } : null;
 }
@@ -541,13 +549,9 @@ export async function publishDraw(tx: Tx, tournamentId: number, stageId: number)
   if (!draw) throw new ScheduleError("No draw to publish.");
   const ms = await swissMatches(tx, s.id);
   if (Math.max(0, ...ms.map((m) => m.round)) + 1 !== draw.round) throw new ScheduleError("The draw is out of date. Draw again.");
-  const waveCount = cfg.roundConfigs?.[draw.round - 1]?.waves?.length ?? 0;
-  // One wave per group; extra groups (more groups than waves) join the last wave.
   const waves: [number, number][][] = [];
-  draw.groups.forEach((g, i) => {
-    const w = waveCount ? Math.min(i, waveCount - 1) : 0;
-    (waves[w] ??= []).push(...g.pairs);
-  });
+  waveOfGroups(cfg.roundConfigs?.[draw.round - 1]?.waves ?? [], draw.groups).forEach((w, i) => (waves[w] ??= []).push(...draw.groups[i]!.pairs));
+  for (let w = 0; w < waves.length; w++) waves[w] ??= [];
   const byes = [...(cfg.byes ?? [])];
   byes[draw.round - 1] = draw.bye;
   await tx.update(stages).set({ config: { ...cfg, pendingDraw: null, byes } }).where(eq(stages.id, s.id));
@@ -570,6 +574,7 @@ export interface SlotBracketInput {
   sourceStageId: number;
   dependsOn?: number[];
   rematchGuard?: BracketStageConfig["rematchGuard"];
+  planBlock?: string;
   /** Optional labels for first-round matches by template position (e.g. ["PI1", "PI4", "PI2", "PI3"]). */
   labels?: Record<number, string[]>;
 }
@@ -588,6 +593,7 @@ export async function createSlotBracket(tx: Tx, tournamentId: number, input: Slo
     roundFormats: input.roundFormats ?? null,
     rematchGuard: input.rematchGuard ?? null,
     dependsOn: input.dependsOn ?? null,
+    ...(input.planBlock ? { planBlock: input.planBlock } : {}),
   };
   const [stage] = await tx
     .insert(stages)

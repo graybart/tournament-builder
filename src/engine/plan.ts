@@ -4,6 +4,7 @@
 // Pure — shared by the server (build) and the builder UI.
 import { buildBracket, roundName, type TemplateMatch } from "./bracket";
 import { orderPoolMatches } from "./schedule";
+import { waveOfGroups } from "./swissDraw";
 import type { MatchFormat, TiebreakerKey } from "./types";
 
 /** Where a team (or a ref) comes from. Block ids are plan ids, not database ids. */
@@ -15,7 +16,24 @@ export type Src =
   | { kind: "rank"; block: string; place: number }
   | { kind: "result"; block: string; match: string; result: "winner" | "loser" };
 
-export type WaveRefs = { kind: "none" } | { kind: "teams"; teams: Src[] } | { kind: "wave"; round: number; wave: number; result: "winner" | "loser" };
+/** A match of this same Swiss stage (1-based match number within its wave, in court order). */
+export interface SwissMatchRef {
+  kind: "swissMatch";
+  round: number;
+  /** 0-based wave index within the round. */
+  wave: number;
+  match: number;
+  result: "winner" | "loser";
+}
+/** A Swiss ref: any team source, or the winner/loser of an earlier match of the same Swiss. */
+export type WaveRef = Src | SwissMatchRef;
+
+export type WaveRefs =
+  | { kind: "none" }
+  /** One ref per match, in court order. */
+  | { kind: "teams"; teams: (WaveRef | null)[] }
+  /** Winner/loser of the match in the same position of another wave. */
+  | { kind: "wave"; round: number; wave: number; result: "winner" | "loser" };
 
 export interface PlanWave {
   label: string;
@@ -24,6 +42,8 @@ export interface PlanWave {
   /** Courts in order: match 1 on the first, match 2 on the second… */
   courtIds: number[];
   refs: WaveRefs;
+  /** Record group this wave plays (rounds after the first). Unset: groups fill waves fewest wins first. */
+  group?: { wins: number; losses: number } | null;
 }
 
 export interface PlanSwissRound {
@@ -42,6 +62,8 @@ export interface PlanPools {
   /** Teams in seed order; snaked into the pools. */
   teams: Src[];
   poolCount: number;
+  /** Pool index for each team (same order as `teams`). Unset: snake by order. */
+  assign?: (number | null)[] | null;
   poolNames: string[];
   /** Court per pool (pool i plays on courtIds[i]). */
   courtIds: number[];
@@ -146,6 +168,28 @@ export function snake<T>(items: T[], k: number): T[][] {
   return out;
 }
 
+/** Team indexes (0-based, into `teams`) in each pool: the manual assignment, else the snake. */
+export function poolGroups(b: PlanPools): number[][] {
+  const k = Math.max(1, b.poolCount);
+  const snaked = snake(
+    b.teams.map((_, i) => i),
+    k,
+  );
+  if (!b.assign?.some((x) => x !== null && x !== undefined)) return snaked;
+  const snakePool = new Map<number, number>();
+  snaked.forEach((g, p) => g.forEach((i) => snakePool.set(i, p)));
+  const out: number[][] = Array.from({ length: k }, () => []);
+  b.teams.forEach((_, i) => {
+    const want = b.assign?.[i];
+    const p = want !== null && want !== undefined && want >= 0 && want < k ? want : snakePool.get(i)!;
+    out[p]!.push(i);
+  });
+  return out;
+}
+
+/** Number of teams in each pool. */
+export const poolSizesOf = (b: PlanPools) => poolGroups(b).map((g) => g.length);
+
 /** Default match order for a pool of n, as 1-based positions with a ref. */
 export function standardOrder(n: number): [number, number, number | null][] {
   const idx = Array.from({ length: n }, (_, i) => i + 1);
@@ -215,8 +259,15 @@ export function srcLabel(src: Src, plan: FormatPlan, teamName: (id: number) => s
   }
 }
 
+/** Label for a Swiss ref. */
+export function waveRefLabel(r: WaveRef, plan: FormatPlan, swiss: PlanSwiss, teamName?: (id: number) => string): string {
+  if (r.kind !== "swissMatch") return srcLabel(r, plan, teamName);
+  const w = swiss.rounds[r.round - 1]?.waves[r.wave];
+  return `${r.result === "winner" ? "Winner" : "Loser"} of ${w?.label ?? `R${r.round}`} match ${r.match}`;
+}
+
 /** Stable key for a source (key order can change after a round trip through the database). */
-export const srcKey = (s: Src) =>
+export const srcKey = (s: Src | SwissMatchRef) =>
   JSON.stringify(
     Object.keys(s)
       .sort()
@@ -238,7 +289,7 @@ export function sourceOptions(plan: FormatPlan, opts: { seeds: number; teams: { 
   for (const b of plan.blocks) {
     if (b.id === opts.exclude) continue;
     if (b.kind === "pools") {
-      const sizes = poolSizes(b.teams.length, b.poolCount);
+      const sizes = poolSizesOf(b);
       const max = Math.max(0, ...sizes);
       for (let place = 1; place <= max; place++)
         sizes.forEach((sz, p) => sz >= place && out.push({ src: { kind: "place", block: b.id, pool: p, place }, label: "", group: `${b.name}: by pool`, from: b.id }));
@@ -247,7 +298,17 @@ export function sourceOptions(plan: FormatPlan, opts: { seeds: number; teams: { 
           for (let rank = 1; rank <= sizes.filter((s) => s >= place).length; rank++)
             out.push({ src: { kind: "bestOf", block: b.id, place, rank }, label: "", group: `${b.name}: across pools`, from: b.id });
     } else if (b.kind === "swiss") {
-      for (let i = 1; i <= b.teams.length; i++) out.push({ src: { kind: "rank", block: b.id, place: i }, label: "", group: `${b.name}: final order`, from: b.id });
+      // With elimination, the bottom places are the teams knocked out first, known early.
+      const n = b.teams.length;
+      const L = b.eliminateAtLosses ?? 0;
+      const bottom = L > 0 && b.rounds.length > L ? Math.floor(n / 2 ** L) : 0;
+      for (let i = 1; i <= n; i++)
+        out.push({
+          src: { kind: "rank", block: b.id, place: i },
+          label: bottom && i > n - bottom ? `${srcLabel({ kind: "rank", block: b.id, place: i }, plan)} (set after round ${L})` : "",
+          group: `${b.name}: final order`,
+          from: b.id,
+        });
     } else {
       for (const m of bracketMatches(b))
         for (const result of ["winner", "loser"] as const)
@@ -262,7 +323,7 @@ export function sourceOptions(plan: FormatPlan, opts: { seeds: number; teams: { 
 /** Teams that come out of a block (what later blocks can use). */
 export function blockOutputs(plan: FormatPlan, b: PlanBlock): Src[] {
   if (b.kind === "pools") {
-    const sizes = poolSizes(b.teams.length, b.poolCount);
+    const sizes = poolSizesOf(b);
     return sizes.flatMap((sz, p) => Array.from({ length: sz }, (_, i) => ({ kind: "place", block: b.id, pool: p, place: i + 1 }) as Src));
   }
   if (b.kind === "swiss") return Array.from({ length: b.teams.length }, (_, i) => ({ kind: "rank", block: b.id, place: i + 1 }) as Src);
@@ -279,7 +340,7 @@ export function blockInputs(b: PlanBlock, opts: { buildDeps?: boolean } = {}): s
     b.kind === "pools"
       ? b.teams
       : b.kind === "swiss"
-        ? [...b.teams, ...b.rounds.flatMap((r) => r.waves.flatMap((w) => (w.refs.kind === "teams" ? w.refs.teams : [])))]
+        ? [...b.teams, ...b.rounds.flatMap((r) => r.waves.flatMap((w) => (w.refs.kind === "teams" ? w.refs.teams.filter((x): x is Src => !!x && x.kind !== "swissMatch") : [])))]
         : [...b.lines, ...(opts.buildDeps ? [] : Object.values(b.matches).flatMap((m) => (m.ref && m.ref.kind !== "none" ? [m.ref as Src] : [])))];
   return [...new Set(srcs.flatMap((s) => ("block" in s ? [s.block] : [])))].filter((id) => id !== b.id);
 }
@@ -345,7 +406,7 @@ export function checkPlan(plan: FormatPlan, ctx: { seeds: number; teams: { id: n
       if (b.poolCount < 1) issues.push({ level: "error", block: b.id, message: `${b.name} needs at least one pool.` });
       if (b.teams.some((s) => s.kind !== "seed" && s.kind !== "team"))
         issues.push({ level: "error", block: b.id, message: `${b.name}: pool teams must be division seeds or specific teams.` });
-      if (poolSizes(b.teams.length, b.poolCount).some((s) => s < 2)) issues.push({ level: "error", block: b.id, message: `${b.name}: every pool needs at least 2 teams.` });
+      if (poolSizesOf(b).some((s) => s < 2)) issues.push({ level: "error", block: b.id, message: `${b.name}: every pool needs at least 2 teams.` });
       if (b.courtIds.length < b.poolCount) issues.push({ level: "warning", block: b.id, message: `${b.name}: pick a court for each pool (${b.courtIds.length} of ${b.poolCount}).` });
     }
     if (b.kind === "swiss") {
@@ -428,4 +489,45 @@ export function swissGroups(b: PlanSwiss, round: number): { wins: number; losses
   return [...groups.values()]
     .filter((g) => !b.eliminateAtLosses || g.losses < b.eliminateAtLosses)
     .sort((x, y) => x.wins - y.wins || y.losses - x.losses);
+}
+
+/** Matches per wave of a Swiss round (round 1: pairs alternate; later: the groups the wave plays). */
+export function waveMatchCounts(b: PlanSwiss, round: number): number[] {
+  const r = b.rounds[round - 1];
+  if (!r) return [];
+  const n = r.waves.length || 1;
+  if (round === 1) {
+    const pairs = Math.floor(b.teams.length / 2);
+    return Array.from({ length: n }, (_, w) => Array.from({ length: pairs }, (_, i) => i).filter((i) => i % n === w).length);
+  }
+  const groups = swissGroups(b, round);
+  const out = Array.from({ length: n }, () => 0);
+  waveOfGroups(r.waves, groups).forEach((w, gi) => (out[w] = (out[w] ?? 0) + Math.floor(groups[gi]!.teams / 2)));
+  return out;
+}
+
+/** The record group(s) each wave of a later Swiss round plays, for labels. */
+export function waveGroupsOf(b: PlanSwiss, round: number): { wins: number; losses: number }[][] {
+  const r = b.rounds[round - 1];
+  if (!r || round === 1) return [];
+  const groups = swissGroups(b, round);
+  const out: { wins: number; losses: number }[][] = r.waves.map(() => []);
+  waveOfGroups(r.waves, groups).forEach((w, gi) => out[w]?.push(groups[gi]!));
+  return out;
+}
+
+/** Earlier Swiss matches a wave's refs can come from: every match of earlier waves. */
+export function swissMatchOptions(b: PlanSwiss, round: number, wave: number): { src: SwissMatchRef; label: string; group: string }[] {
+  const out: { src: SwissMatchRef; label: string; group: string }[] = [];
+  b.rounds.forEach((r, ri) => {
+    if (ri + 1 > round) return;
+    const counts = waveMatchCounts(b, ri + 1);
+    r.waves.forEach((w, wi) => {
+      if (ri + 1 === round && wi >= wave) return;
+      for (let m = 1; m <= (counts[wi] ?? 0); m++)
+        for (const result of ["loser", "winner"] as const)
+          out.push({ src: { kind: "swissMatch", round: ri + 1, wave: wi, match: m, result }, label: `${result === "winner" ? "Winner" : "Loser"} of ${w.label} match ${m}`, group: `${b.name}: ${w.label} results` });
+    });
+  });
+  return out;
 }

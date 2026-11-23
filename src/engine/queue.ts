@@ -9,6 +9,13 @@ export interface QueueItem {
   notBefore?: Date | null;
   /** The match's stage start; nothing in that stage starts earlier. */
   stageStart?: Date | null;
+  /** Share of a normal match's length (a one-set match is about half). Default 1. */
+  length?: number;
+}
+
+/** Share of a normal match a format takes: one set is about half of a best-of-3 or two-set match. */
+export function lengthOf(format: { sets: number } | null | undefined): number {
+  return format && format.sets === 1 ? 0.5 : 1;
 }
 
 export interface Estimate {
@@ -43,7 +50,7 @@ export function estimateQueue(items: QueueItem[], minutesPerMatch: number, now?:
     if (it.status === "final" && it.actualEnd) {
       end = it.actualEnd;
     } else {
-      end = new Date(start.getTime() + minutesPerMatch * MIN);
+      end = new Date(start.getTime() + Math.round(minutesPerMatch * (it.length ?? 1)) * MIN);
       if (now && it.status === "live" && end < now) end = now;
     }
     out.set(it.id, { start, end });
@@ -299,7 +306,7 @@ export function estimateSchedule(
       if (it.courtId !== null) continue;
       const d = derived(it);
       const startMs = Math.max(it.notBefore?.getTime() ?? 0, d?.getTime() ?? 0, it.stageStart?.getTime() ?? 0);
-      if (startMs) next.set(it.id, { start: new Date(startMs), end: new Date(startMs + minutesPerMatch * MIN) });
+      if (startMs) next.set(it.id, { start: new Date(startMs), end: new Date(startMs + Math.round(minutesPerMatch * (it.length ?? 1)) * MIN) });
     }
 
     const stable =

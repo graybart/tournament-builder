@@ -12,10 +12,14 @@ import { Switch } from "@/components/ui/switch";
 import {
   bracketMatches,
   bracketRoundCount,
+  poolGroups,
   poolNameOf,
-  poolSizes,
-  snake,
+  poolSizesOf,
   sourceOptions,
+  swissMatchOptions,
+  waveGroupsOf,
+  waveMatchCounts,
+  waveRefLabel,
   srcLabel,
   standardOrder,
   swissGroups,
@@ -26,14 +30,18 @@ import {
   type PlanSwiss,
   type PlanWave,
   type Src,
+  type WaveRef,
 } from "@/engine/plan";
 import { roundName } from "@/engine/bracket";
+import { cn } from "@/lib/utils";
 import { CourtOrder, FormatEditor, Labeled, SlotList, SourceSelect, TiebreakerEditor } from "./controls";
 
 export interface EditorCtx {
   courts: { id: number; name: string }[];
   teams: { id: number; name: string }[];
   seeds: number;
+  /** Team currently holding each division seed (for labels). */
+  seedNames?: Record<number, string>;
 }
 
 function Section({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
@@ -82,17 +90,27 @@ export function BlockEditor({
 }
 
 function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b: PlanBlock) => void; options: ReturnType<typeof sourceOptions>; ctx: EditorCtx }) {
-  const sizes = poolSizes(b.teams.length, b.poolCount);
+  const groups = poolGroups(b);
+  const sizes = poolSizesOf(b);
   const order = b.order ?? standardOrder(Math.max(...sizes, 2));
-  const groups = snake(
-    b.teams.map((_, i) => i + 1),
-    b.poolCount,
-  );
+  const teamLabel = (i: number) => {
+    const src = b.teams[i]!;
+    const base = srcLabel(src, { version: 1, phases: [], blocks: [] }, (id) => ctx.teams.find((t) => t.id === id)?.name ?? "Team");
+    const who = src.kind === "seed" ? ctx.seedNames?.[src.seed] : undefined;
+    return who ? `${base} · ${who}` : base;
+  };
+  /** Put team i in pool p (switches to a manual assignment). */
+  const moveTo = (i: number, p: number) => {
+    const assign = b.teams.map((_, k) => groups.findIndex((g) => g.includes(k)));
+    assign[i] = p;
+    set({ assign });
+  };
+  const manual = !!b.assign?.some((x) => x !== null && x !== undefined);
   const direct = options.filter((o) => o.src.kind === "seed" || o.src.kind === "team");
   const set = (patch: Partial<PlanPools>) => onChange({ ...b, ...patch });
   return (
     <>
-      <Section title="Teams" hint="Listed in seed order; they're snaked into the pools (1→A, 2→B, … then back).">
+      <Section title="Teams" hint="Listed in seed order. By default they're snaked into the pools (1→A, 2→B, … then back); move any team below.">
         <SlotList slots={b.teams} onChange={(teams) => set({ teams })} options={direct} noun="Team" idPrefix="pt" />
       </Section>
       <Separator />
@@ -100,6 +118,14 @@ function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b
         <Labeled label="Number of pools" htmlFor="pp-count" className="w-40">
           <Input id="pp-count" type="number" min={1} max={26} value={b.poolCount} onChange={(e) => set({ poolCount: Math.max(1, Number(e.target.value) || 1) })} className="h-9" />
         </Labeled>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge variant={manual ? "warning" : "secondary"}>{manual ? "Placed by hand" : "Snake order"}</Badge>
+          {manual && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => set({ assign: null })}>
+              <RotateCcw /> Back to snake
+            </Button>
+          )}
+        </div>
         <ul className="grid gap-2 sm:grid-cols-2">
           {sizes.map((sz, i) => (
             <li key={i} className="flex flex-col gap-1.5 rounded-md border p-2">
@@ -107,7 +133,6 @@ function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b
                 <Input aria-label={`Pool ${i + 1} name`} value={b.poolNames[i] ?? ""} placeholder={poolNameOf(b, i)} onChange={(e) => set({ poolNames: Object.assign([...b.poolNames], { [i]: e.target.value }) })} className="h-8" />
                 <Badge variant="secondary">{sz} teams</Badge>
               </div>
-              <span className="text-xs text-muted-foreground">Positions: {groups[i]?.map((x) => srcLabel(b.teams[x - 1]!, { version: 1, phases: [], blocks: [] }, (id) => ctx.teams.find((t) => t.id === id)?.name ?? "Team")).join(", ")}</span>
               <NativeSelect aria-label={`${poolNameOf(b, i)} court`} value={b.courtIds[i] ?? ""} onChange={(e) => set({ courtIds: Object.assign([...b.courtIds], { [i]: Number(e.target.value) }) })} className="h-8 text-sm">
                 <NativeSelectOption value="">Court…</NativeSelectOption>
                 {ctx.courts.map((c) => (
@@ -116,6 +141,21 @@ function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
+              <ol className="flex flex-col gap-1">
+                {(groups[i] ?? []).map((ti, pos) => (
+                  <li key={ti} className="flex items-center gap-2 text-sm">
+                    <span className="w-5 text-right text-xs text-muted-foreground tabular-nums">{pos + 1}</span>
+                    <span className="min-w-0 flex-1 truncate">{teamLabel(ti)}</span>
+                    <NativeSelect aria-label={`Pool for ${teamLabel(ti)}`} value={i} onChange={(e) => moveTo(ti, Number(e.target.value))} wrapperClassName="w-28" className="h-7 text-xs">
+                      {sizes.map((_, p) => (
+                        <NativeSelectOption key={p} value={p}>
+                          {poolNameOf(b, p)}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </li>
+                ))}
+              </ol>
             </li>
           ))}
         </ul>
@@ -185,14 +225,19 @@ function RefsEditor({
   options,
   waves,
   idPrefix,
+  matches,
 }: {
   refs: PlanWave["refs"];
   onChange: (r: PlanWave["refs"]) => void;
-  options: ReturnType<typeof sourceOptions>;
+  /** Team sources plus this Swiss's earlier matches. */
+  options: { src: WaveRef; label: string; group: string }[];
   waves: { round: number; wave: number; label: string }[];
   idPrefix: string;
+  /** How many matches this wave has. */
+  matches: number;
 }) {
   const value = refs.kind === "wave" ? `wave:${refs.round}:${refs.wave}:${refs.result}` : refs.kind;
+  const perMatch = refs.kind === "teams" ? refs.teams : [];
   return (
     <div className="flex flex-col gap-1.5">
       <NativeSelect
@@ -201,8 +246,16 @@ function RefsEditor({
         onChange={(e) => {
           const v = e.target.value;
           if (v === "none") onChange({ kind: "none" });
-          else if (v === "teams") onChange({ kind: "teams", teams: refs.kind === "teams" ? refs.teams : [] });
-          else {
+          else if (v === "teams") {
+            // Start from what the current rule means, so switching modes keeps it.
+            const start: (WaveRef | null)[] =
+              refs.kind === "wave"
+                ? Array.from({ length: matches }, (_, i) => ({ kind: "swissMatch", round: refs.round, wave: refs.wave, match: i + 1, result: refs.result }))
+                : refs.kind === "teams"
+                  ? refs.teams
+                  : [];
+            onChange({ kind: "teams", teams: start });
+          } else {
             const [, r, w, res] = v.split(":");
             onChange({ kind: "wave", round: Number(r), wave: Number(w), result: res as "winner" | "loser" });
           }
@@ -210,29 +263,37 @@ function RefsEditor({
         className="h-9 text-sm"
       >
         <NativeSelectOption value="none">No refs</NativeSelectOption>
-        <NativeSelectOption value="teams">Specific teams (one per match)</NativeSelectOption>
-        {waves.flatMap((w) =>
-          (["winner", "loser"] as const).map((res) => (
-            <NativeSelectOption key={`${w.round}-${w.wave}-${res}`} value={`wave:${w.round}:${w.wave}:${res}`}>
-              {res === "winner" ? "Winners" : "Losers"} of {w.label} (same court slot)
-            </NativeSelectOption>
-          )),
+        <NativeSelectOption value="teams">Choose for each match</NativeSelectOption>
+        {waves.length > 0 && (
+          <optgroup label="Same court slot as an earlier wave">
+            {waves.flatMap((w) =>
+              (["loser", "winner"] as const).map((res) => (
+                <NativeSelectOption key={`${w.round}-${w.wave}-${res}`} value={`wave:${w.round}:${w.wave}:${res}`}>
+                  {res === "winner" ? "Winner" : "Loser"} of {w.label} match 1, 2, … refs match 1, 2, …
+                </NativeSelectOption>
+              )),
+            )}
+          </optgroup>
         )}
       </NativeSelect>
       {refs.kind === "teams" && (
         <ol className="flex flex-col gap-1">
-          {refs.teams.map((s, i) => (
+          {Array.from({ length: Math.max(matches, perMatch.length) }, (_, i) => (
             <li key={i} className="flex items-center gap-2">
-              <span className="w-16 text-xs text-muted-foreground">Match {i + 1}</span>
-              <SourceSelect value={s} options={options} onChange={(v) => v && onChange({ kind: "teams", teams: refs.teams.map((x, k) => (k === i ? v : x)) })} />
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => onChange({ kind: "teams", teams: refs.teams.filter((_, k) => k !== i) })}>
-                <X />
-              </Button>
+              <span className={cn("w-16 shrink-0 text-xs", i >= matches ? "text-warning" : "text-muted-foreground")}>Match {i + 1}</span>
+              <SourceSelect<WaveRef>
+                value={perMatch[i] ?? null}
+                options={options}
+                allowNone
+                noneLabel="No ref"
+                onChange={(v) => {
+                  const next = Array.from({ length: Math.max(matches, perMatch.length) }, (_, k) => perMatch[k] ?? null);
+                  next[i] = v;
+                  onChange({ kind: "teams", teams: next.slice(0, Math.max(matches, i + 1)) });
+                }}
+              />
             </li>
           ))}
-          <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => options[0] && onChange({ kind: "teams", teams: [...refs.teams, options[0].src] })}>
-            <Plus /> Add ref
-          </Button>
         </ol>
       )}
     </div>
@@ -286,44 +347,72 @@ function SwissEditor({ b, onChange, options, ctx, plan }: { b: PlanSwiss; onChan
                 </Label>
               </div>
               {r.format && <FormatEditor idPrefix={`sr${ri}-f`} value={r.format} onChange={(format) => setRound(ri, { format })} />}
-              {ri === 0 && <p className="text-xs text-muted-foreground">Pairs alternate between waves: pair 1 → first wave, pair 2 → second wave, and so on.</p>}
+              {ri === 0 ? (
+                <p className="text-xs text-muted-foreground">Pairs alternate between waves: pair 1 → first wave, pair 2 → second wave, and so on.</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Record groups this round: {groups.map((g) => `${g.wins}-${g.losses} (${g.teams} teams)`).join(", ")}. Pick which group each wave plays; waves left on
+                  “automatic” take the remaining groups, fewest wins first.
+                </p>
+              )}
               {r.waves.map((w, wi) => {
-                const g = ri === 0 ? null : groups[Math.min(wi, groups.length - 1)];
-                const matchCount = ri === 0 ? Math.ceil(half / r.waves.length) : g ? Math.floor(g.teams / 2) : 0;
+                const counts = waveMatchCounts(b, ri + 1);
+                const plays = waveGroupsOf(b, ri + 1)[wi] ?? [];
+                const matchCount = counts[wi] ?? 0;
+                const setWave = (patch: Partial<PlanWave>) => setRound(ri, { waves: r.waves.map((x, k) => (k === wi ? { ...x, ...patch } : x)) });
+                const refOptions = [...swissMatchOptions(b, ri + 1, wi), ...options];
                 return (
                   <div key={wi} className="flex flex-col gap-2 rounded-md bg-muted/50 p-2">
                     <div className="flex flex-wrap items-end gap-2">
                       <Labeled label="Wave" htmlFor={`sr${ri}w${wi}-l`} className="w-20">
-                        <Input id={`sr${ri}w${wi}-l`} value={w.label} onChange={(e) => setRound(ri, { waves: r.waves.map((x, k) => (k === wi ? { ...x, label: e.target.value } : x)) })} className="h-9" />
+                        <Input id={`sr${ri}w${wi}-l`} value={w.label} onChange={(e) => setWave({ label: e.target.value })} className="h-9" />
                       </Labeled>
                       <Labeled label="Not before" htmlFor={`sr${ri}w${wi}-s`} className="w-32">
-                        <Input id={`sr${ri}w${wi}-s`} type="time" value={w.start ?? ""} onChange={(e) => setRound(ri, { waves: r.waves.map((x, k) => (k === wi ? { ...x, start: e.target.value || null } : x)) })} className="h-9" />
+                        <Input id={`sr${ri}w${wi}-s`} type="time" value={w.start ?? ""} onChange={(e) => setWave({ start: e.target.value || null })} className="h-9" />
                       </Labeled>
+                      {ri > 0 && (
+                        <Labeled label="Plays" htmlFor={`sr${ri}w${wi}-g`} className="w-44">
+                          <NativeSelect
+                            id={`sr${ri}w${wi}-g`}
+                            value={w.group ? `${w.group.wins}-${w.group.losses}` : ""}
+                            onChange={(e) => {
+                              const [wins, losses] = e.target.value.split("-").map(Number);
+                              setWave({ group: e.target.value ? { wins: wins!, losses: losses! } : null });
+                            }}
+                            className="h-9 text-sm"
+                          >
+                            <NativeSelectOption value="">Automatic{!w.group && plays.length ? ` (${plays.map((g) => `${g.wins}-${g.losses}`).join(" + ")})` : ""}</NativeSelectOption>
+                            {groups.map((g) => (
+                              <NativeSelectOption key={`${g.wins}-${g.losses}`} value={`${g.wins}-${g.losses}`}>
+                                {g.wins}-{g.losses} group
+                              </NativeSelectOption>
+                            ))}
+                          </NativeSelect>
+                        </Labeled>
+                      )}
                       <span className="pb-2 text-sm">
-                        {g ? (
-                          <>
-                            <Badge variant="gold">
-                              {g.wins}-{g.losses}
-                            </Badge>{" "}
-                            group · {matchCount} matches
-                          </>
-                        ) : (
-                          `${matchCount} matches`
-                        )}
+                        {plays.map((g) => (
+                          <Badge key={`${g.wins}-${g.losses}`} variant="gold" className="mr-1">
+                            {g.wins}-{g.losses}
+                          </Badge>
+                        ))}
+                        {matchCount} match{matchCount === 1 ? "" : "es"}
                       </span>
                       <Button type="button" variant="ghost" size="icon-sm" className="ml-auto" aria-label={`Remove wave ${w.label}`} disabled={r.waves.length <= 1} onClick={() => setRound(ri, { waves: r.waves.filter((_, k) => k !== wi) })}>
                         <X />
                       </Button>
                     </div>
+                    {ri > 0 && plays.length === 0 && <p className="text-xs text-warning">No record group is left for this wave, so it will have no matches.</p>}
                     <Labeled label="Courts, in match order">
-                      <CourtOrder value={w.courtIds} courts={ctx.courts} onChange={(courtIds) => setRound(ri, { waves: r.waves.map((x, k) => (k === wi ? { ...x, courtIds } : x)) })} />
+                      <CourtOrder value={w.courtIds} courts={ctx.courts} onChange={(courtIds) => setWave({ courtIds })} />
                     </Labeled>
                     <Labeled label="Refs" htmlFor={`sr${ri}w${wi}-ref`}>
                       <RefsEditor
                         idPrefix={`sr${ri}w${wi}-ref`}
                         refs={w.refs}
-                        onChange={(refs) => setRound(ri, { waves: r.waves.map((x, k) => (k === wi ? { ...x, refs } : x)) })}
-                        options={options}
+                        matches={matchCount}
+                        onChange={(refs) => setWave({ refs })}
+                        options={refOptions}
                         waves={[...priorWaves, ...r.waves.slice(0, wi).map((x, k) => ({ round: ri + 1, wave: k, label: x.label }))]}
                       />
                     </Labeled>
@@ -332,7 +421,7 @@ function SwissEditor({ b, onChange, options, ctx, plan }: { b: PlanSwiss; onChan
               })}
               {ri > 0 && groups.length > r.waves.length && (
                 <p className="text-xs text-warning">
-                  This round has {groups.length} record groups but {r.waves.length} wave{r.waves.length > 1 ? "s" : ""}; extra groups join the last wave.
+                  This round has {groups.length} record groups but {r.waves.length} wave{r.waves.length > 1 ? "s" : ""}; groups without their own wave join the last one.
                 </p>
               )}
               <Button

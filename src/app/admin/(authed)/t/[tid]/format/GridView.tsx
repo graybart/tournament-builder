@@ -17,11 +17,15 @@ import {
   srcLabel,
   standardOrder,
   swissGroups,
+  swissMatchOptions,
+  waveGroupsOf,
+  waveRefLabel,
   type FormatPlan,
   type PlanBlock,
   type PlanBracket,
   type PlanSwiss,
   type Src,
+  type WaveRef,
 } from "@/engine/plan";
 import { SourceSelect } from "./controls";
 import type { EditorCtx } from "./BlockEditor";
@@ -40,9 +44,11 @@ interface Row {
   setTime?: (v: string | null) => void;
   setCourt?: (v: number | null) => void;
   setLabel?: (v: string) => void;
-  refValue?: Src | null;
-  setRef?: (v: Src | null) => void;
+  refValue?: WaveRef | null;
+  setRef?: (v: WaveRef | null) => void;
   refDefault?: string;
+  /** Extra ref choices for this row (a Swiss's earlier matches). */
+  refExtra?: { src: WaveRef; label: string; group: string }[];
 }
 
 const addMinutes = (hhmm: string, mins: number) => {
@@ -160,7 +166,7 @@ export function GridView({
               <td className="border-b px-2 py-1">{r.b}</td>
               <td className="border-b px-2 py-1">
                 {r.setRef ? (
-                  <SourceSelect value={r.refValue ?? null} options={allOptions} allowNone noneLabel={r.refDefault ?? "No ref"} onChange={r.setRef} className="min-w-44" />
+                  <SourceSelect<WaveRef> value={r.refValue ?? null} options={[...(r.refExtra ?? []), ...allOptions]} allowNone noneLabel={r.refDefault ?? "No ref"} onChange={r.setRef} className="min-w-44" />
                 ) : (
                   <span className="text-muted-foreground">{r.ref}</span>
                 )}
@@ -188,9 +194,9 @@ function swissRows(
 ) {
   const half = Math.floor(block.teams.length / 2);
   block.rounds.forEach((round, ri) => {
-    const groups = ri === 0 ? [] : swissGroups(block, ri + 1);
+    const plays = waveGroupsOf(block, ri + 1);
     round.waves.forEach((w, wi) => {
-      // Round 1: pairs alternate between waves. Later: one record group per wave (extras join the last).
+      // Round 1: pairs alternate between waves. Later: the record group(s) this wave plays.
       let pairs: [string, string][];
       if (ri === 0) {
         const idx = Array.from({ length: half }, (_, i) => i).filter((i) => i % round.waves.length === wi);
@@ -200,18 +206,23 @@ function swissRows(
             : [label(block.teams[2 * i]!), label(block.teams[2 * i + 1]!)],
         );
       } else {
-        const mine = groups.filter((_, gi) => Math.min(gi, round.waves.length - 1) === wi);
-        pairs = mine.flatMap((g) => Array.from({ length: Math.floor(g.teams / 2) }, () => [`${g.wins}-${g.losses} draw`, `${g.wins}-${g.losses} draw`] as [string, string]));
+        const groups = swissGroups(block, ri + 1);
+        pairs = (plays[wi] ?? []).flatMap((g) => {
+          const n = groups.find((x) => x.wins === g.wins && x.losses === g.losses)?.teams ?? 0;
+          return Array.from({ length: Math.floor(n / 2) }, () => [`${g.wins}-${g.losses} draw`, `${g.wins}-${g.losses} draw`] as [string, string]);
+        });
       }
+      const extra = swissMatchOptions(block, ri + 1, wi);
       pairs.forEach(([a, b], i) => {
+        const per = w.refs.kind === "teams" ? (w.refs.teams[i] ?? null) : null;
         const refText =
           w.refs.kind === "none"
             ? "—"
             : w.refs.kind === "teams"
-              ? w.refs.teams[i]
-                ? label(w.refs.teams[i]!)
+              ? per
+                ? waveRefLabel(per, plan, block)
                 : "—"
-              : `${w.refs.result === "winner" ? "Winner" : "Loser"} of ${block.rounds[w.refs.round - 1]?.waves[w.refs.wave]?.label ?? "?"} #${i + 1}`;
+              : `${w.refs.result === "winner" ? "Winner" : "Loser"} of ${block.rounds[w.refs.round - 1]?.waves[w.refs.wave]?.label ?? "?"} match ${i + 1}`;
         rows.push({
           key: `${block.id}-${ri}-${wi}-${i}`,
           phase: phaseOf(block.id, ri + 1),
@@ -230,16 +241,28 @@ function swissRows(
               c[i] = v ?? 0;
               x.rounds[ri]!.waves[wi]!.courtIds = c.filter((id) => id > 0);
             }),
-          ...(w.refs.kind === "teams"
-            ? {
-                refValue: w.refs.teams[i] ?? null,
-                setRef: (v: Src | null) =>
-                  edit(block.id, (x: PlanSwiss) => {
-                    const r = x.rounds[ri]!.waves[wi]!.refs;
-                    if (r.kind === "teams" && v) r.teams[i] = v;
-                  }),
-              }
-            : {}),
+          // Any wave's refs can be set match by match here (switches the wave to per-match refs).
+          refExtra: extra,
+          refValue:
+            w.refs.kind === "teams"
+              ? per
+              : w.refs.kind === "wave"
+                ? { kind: "swissMatch", round: w.refs.round, wave: w.refs.wave, match: i + 1, result: w.refs.result }
+                : null,
+          setRef: (v: WaveRef | null) =>
+            edit(block.id, (x: PlanSwiss) => {
+              const wave = x.rounds[ri]!.waves[wi]!;
+              const n = pairs.length;
+              const cur: (WaveRef | null)[] =
+                wave.refs.kind === "teams"
+                  ? [...wave.refs.teams]
+                  : wave.refs.kind === "wave"
+                    ? Array.from({ length: n }, (_, k) => ({ kind: "swissMatch", round: (wave.refs as { round: number }).round, wave: (wave.refs as { wave: number }).wave, match: k + 1, result: (wave.refs as { result: "winner" | "loser" }).result }) as WaveRef)
+                    : [];
+              while (cur.length < n) cur.push(null);
+              cur[i] = v;
+              wave.refs = { kind: "teams", teams: cur };
+            }),
         });
       });
     });
@@ -279,7 +302,7 @@ function bracketRows(
       setCourt: (v) => edit(block.id, (x: PlanBracket) => void (x.matches[m.key] = { ...x.matches[m.key], courtId: v })),
       refValue: o.ref && o.ref.kind !== "none" ? (o.ref as Src) : null,
       refDefault: feeder ? `Default: ${feeder.kind === "loser" ? "Loser" : "Winner"} ${ms.find((x) => x.template.key === (feeder as { key: string }).key)?.label ?? ""}` : "No ref",
-      setRef: (v) => edit(block.id, (x: PlanBracket) => void (x.matches[m.key] = { ...x.matches[m.key], ref: v ?? undefined })),
+      setRef: (v) => edit(block.id, (x: PlanBracket) => void (x.matches[m.key] = { ...x.matches[m.key], ref: v && v.kind !== "swissMatch" ? v : undefined })),
     });
   }
 }

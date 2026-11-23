@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { setPoolOverrideAction } from "../../scores/actions";
+import { setPoolOverrideAction } from "../scores/actions";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, ListOrdered, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";

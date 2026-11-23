@@ -159,3 +159,27 @@ export function separateFinalOpponent(order: number[], lastOpponentOf: (teamId: 
   }
   return { order, swapped: false };
 }
+
+/**
+ * Which wave each record group plays in. Waves that name a group get it; the remaining groups fill
+ * the remaining waves fewest wins first, and any extras join the last wave.
+ */
+export function waveOfGroups(waves: { group?: { wins: number; losses: number } | null }[], groups: { wins: number; losses: number }[]): number[] {
+  const out = groups.map(() => -1);
+  const taken = new Set<number>();
+  groups.forEach((g, gi) => {
+    const w = waves.findIndex((x, wi) => !taken.has(wi) && x.group && x.group.wins === g.wins && x.group.losses === g.losses);
+    if (w >= 0) {
+      out[gi] = w;
+      taken.add(w);
+    }
+  });
+  const free = waves.map((_, i) => i).filter((i) => !taken.has(i) && !waves[i]!.group);
+  let k = 0;
+  groups.forEach((_, gi) => {
+    if (out[gi]! >= 0) return;
+    out[gi] = free.length ? free[Math.min(k++, free.length - 1)]! : Math.max(0, waves.length - 1);
+  });
+  return out;
+}
+

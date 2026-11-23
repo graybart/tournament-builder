@@ -46,7 +46,7 @@ describe.skipIf(!url)("GT Classic format", () => {
   async function setup(tx: Tx) {
     const [t] = await tx
       .insert(tournaments)
-      .values({ slug: `gt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: "GT", startDate: "2030-06-01", endDate: "2030-06-01", settings: DEFAULT_SETTINGS })
+      .values({ slug: `gt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: "GT", startDate: "2030-06-01", endDate: "2030-06-01", settings: { ...DEFAULT_SETTINGS, defaultMatchMinutes: 45 } })
       .returning();
     const cs = await tx
       .insert(courts)
@@ -122,6 +122,14 @@ describe.skipIf(!url)("GT Classic format", () => {
       expect(r3.filter((m) => m.label === "3B").map((m) => cs.findIndex((c) => c.id === m.courtId) + 1)).toEqual([2, 4]);
       const met = new Set(r.ms.filter((m) => m.round < 3).map((m) => [m.teamAId, m.teamBId].sort().join("-")));
       for (const m of r3) expect(met.has([m.teamAId, m.teamBId].sort().join("-"))).toBe(false);
+      // The play-in (13th–16th = the 0-2 teams) is set after round 2, so it runs alongside 3B,
+      // not after it.
+      const piNow = await stageMatches(tx, "Silver Play-In", division.id);
+      const b3 = r3.filter((m) => m.label === "3B");
+      for (const m of piNow.ms) {
+        expect(m.estStart?.getTime()).toBe(m.notBefore?.getTime());
+        expect(m.estStart!.getTime()).toBeLessThan(Math.max(...b3.map((x) => x.estStart!.getTime())) + 60_000 * 10);
+      }
 
       // ---- Pools: snake, custom order, refs, 45-minute pins ----
       const pl = await stageMatches(tx, "Pool Play", division.id);

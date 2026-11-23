@@ -74,3 +74,16 @@ describe("start-at and cap scoring", () => {
   it("warns past the cap", () => expect(validateSets([{ a: 31, b: 29 }], f).warnings.length).toBe(1));
   it("warns below the start score", () => expect(validateSets([{ a: 25, b: 2 }], f).warnings.length).toBe(1));
 });
+
+describe("waves and record groups", () => {
+  it("fills waves fewest wins first unless a wave names its group", async () => {
+    const { waveOfGroups } = await import("../swissDraw");
+    const groups = [
+      { wins: 0, losses: 1 },
+      { wins: 1, losses: 0 },
+    ];
+    expect(waveOfGroups([{}, {}], groups)).toEqual([0, 1]);
+    expect(waveOfGroups([{ group: { wins: 1, losses: 0 } }, {}], groups)).toEqual([1, 0]);
+    expect(waveOfGroups([{}], groups)).toEqual([0, 0]);
+  });
+});

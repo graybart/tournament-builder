@@ -2,10 +2,12 @@
 // script (deliberately no "server-only" import and no module-level DB connection).
 import { and, asc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
 import type { Tx } from "./client";
-import { courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
+import { bracketSeeds, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
 import { planPoolStage } from "@/engine/schedule";
-import { estimateSchedule, stageGraph } from "@/engine/queue";
-import type { PoolStageConfig, SlotSource } from "@/engine/types";
+import { estimateSchedule, lengthOf, stageGraph } from "@/engine/queue";
+import type { BracketSlot, BracketStageConfig, PoolStageConfig, SlotSource, SwissStageConfig } from "@/engine/types";
+
+type MatchRow = typeof matches.$inferSelect;
 import { zonedToUtc } from "@/lib/time";
 
 export class ScheduleError extends Error {}
@@ -70,11 +72,14 @@ export async function recomputeEstimates(tx: Tx, tournamentId: number) {
   const stageIds = await stageIdsOf(tx, tournamentId);
   if (stageIds.length === 0) return;
   const rows = await tx
-    .select({ m: matches, stageStart: stages.startsAt })
+    .select({ m: matches, stageStart: stages.startsAt, stageFormat: stages.matchFormat })
     .from(matches)
     .innerJoin(stages, eq(stages.id, matches.stageId))
     .where(inArray(matches.stageId, stageIds));
   const { ancestors } = await stageGraphOf(tx, tournamentId);
+  const lineFeeders = await slotLineFeeders(tx, stageIds, rows.map((r) => r.m));
+  // Brackets whose lines name their sources wait for those matches only, not for whole stages.
+  for (const id of lineFeeders.stages) ancestors.set(id, []);
 
   const est = estimateSchedule(
     rows.map((r) => ({
@@ -87,7 +92,8 @@ export async function recomputeEstimates(tx: Tx, tournamentId: number) {
       courtId: r.m.courtId,
       queueOrder: r.m.queueOrder,
       stageId: r.m.stageId,
-      feeders: feedersOf(r.m),
+      feeders: [...feedersOf(r.m), ...(lineFeeders.byMatch.get(r.m.id) ?? [])],
+      length: lengthOf(r.m.matchFormat ?? r.stageFormat),
     })),
     t.settings.defaultMatchMinutes,
     undefined,
@@ -99,6 +105,76 @@ export async function recomputeEstimates(tx: Tx, tournamentId: number) {
       await tx.update(matches).set({ estStart: next }).where(eq(matches.id, r.m.id));
     }
   }
+}
+
+/**
+ * For brackets whose lines come from named sources (fixed lines), the matches each first-round
+ * match waits on: a pool place waits on that pool, a cross-pool pick on the whole pool stage, a
+ * match result on that match, and a Swiss rank on the Swiss — except the bottom places of a
+ * Swiss with elimination, which are settled once the eliminated teams stop (e.g. 13th–16th of
+ * 16 at 2 losses are the 0-2 teams, known after round 2).
+ */
+export async function slotLineFeeders(tx: Tx, stageIds: number[], ms: MatchRow[]) {
+  const byMatch = new Map<number, number[]>();
+  const handled = new Set<number>();
+  if (!stageIds.length) return { byMatch, stages: handled };
+  const stageRows = await tx.select().from(stages).where(inArray(stages.id, stageIds));
+  const fixed = stageRows.filter((s) => s.type === "bracket" && (s.config as BracketStageConfig).seeding === "fixed");
+  if (!fixed.length) return { byMatch, stages: handled };
+  const seedRows = await tx.select().from(bracketSeeds).where(inArray(bracketSeeds.stageId, fixed.map((s) => s.id)));
+  const swissEntry = new Map<number, number>();
+  for (const s of stageRows.filter((x) => x.type === "swiss")) {
+    const cfg = s.config as SwissStageConfig;
+    swissEntry.set(s.id, cfg.entry?.length ?? ms.filter((m) => m.stageId === s.id && m.round === 1).length * 2);
+  }
+  const feedersOfSlot = (slot: BracketSlot, defaultStage: number | null): number[] | null => {
+    switch (slot.kind) {
+      case "seed":
+      case "team":
+        return [];
+      case "result":
+        return [slot.matchId];
+      case "place":
+        return ms.filter((m) => m.poolId === slot.poolId).map((m) => m.id);
+      case "bestOf": {
+        const sid = slot.stageId ?? defaultStage;
+        return sid ? ms.filter((m) => m.stageId === sid).map((m) => m.id) : null;
+      }
+      case "rank": {
+        const sid = slot.stageId ?? defaultStage;
+        const st = stageRows.find((x) => x.id === sid);
+        if (!st) return null;
+        const cfg = st.config as SwissStageConfig;
+        const own = ms.filter((m) => m.stageId === st.id);
+        const n = swissEntry.get(st.id) ?? 0;
+        const L = cfg.eliminateAtLosses ?? 0;
+        const bottom = L > 0 && cfg.pairing === "draw" && cfg.rounds > L ? Math.floor(n / 2 ** L) : 0;
+        if (bottom && slot.place > n - bottom) return own.filter((m) => m.round <= L).map((m) => m.id);
+        return own.map((m) => m.id);
+      }
+    }
+  };
+  for (const st of fixed) {
+    const cfg = st.config as BracketStageConfig;
+    const lines = new Map(seedRows.filter((r) => r.stageId === st.id).map((r) => [r.seed, r.slot]));
+    const per = new Map<number, number[]>();
+    let ok = true;
+    for (const m of ms.filter((x) => x.stageId === st.id)) {
+      const f: number[] = [];
+      for (const src of [m.teamASource, m.teamBSource]) {
+        if (src?.kind !== "seed") continue;
+        const slot = lines.get(src.seed);
+        const got = slot ? feedersOfSlot(slot, cfg.sourceStageId ?? null) : null;
+        if (got === null) ok = false;
+        else f.push(...got);
+      }
+      if (f.length) per.set(m.id, f);
+    }
+    if (!ok) continue;
+    handled.add(st.id);
+    for (const [id, f] of per) byMatch.set(id, f);
+  }
+  return { byMatch, stages: handled };
 }
 
 /** Default stage start: 8:00 AM on the tournament's first day, in its time zone. */

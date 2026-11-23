@@ -71,6 +71,11 @@ export interface BuilderProps {
   hasStages: boolean;
   locked: boolean;
   ctx: EditorCtx;
+  /** Running-the-day controls for built stages, by plan block id (draws, ties, bracket lines). */
+  live?: Record<string, { node: React.ReactNode; alert?: string }>;
+  /** Open this stage's panel on load (after a live action). */
+  openBlock?: string | null;
+  openTab?: "setup" | "live" | null;
 }
 
 export function newBlock(kind: PlanBlock["kind"], plan: FormatPlan, seeds: number): PlanBlock {
@@ -132,12 +137,18 @@ export function teamsSummary(srcs: Src[], plan: FormatPlan, teamName: (id: numbe
   return labels.length > 4 ? `${labels.slice(0, 3).join(", ")} +${labels.length - 3} more` : labels.join(", ");
 }
 
-export function Builder({ tid, divisionId, initial, built, hasStages, locked, ctx }: BuilderProps) {
+export function Builder({ tid, divisionId, initial, built, hasStages, locked, ctx, live = {}, openBlock = null, openTab = null }: BuilderProps) {
   const router = useRouter();
   const [plan, setPlan] = useState<FormatPlan>(initial);
   const [saved, setSaved] = useState(JSON.stringify(initial));
   const [view, setView] = useState<View>("rounds");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditingRaw] = useState<string | null>(openBlock && initial.blocks.some((b) => b.id === openBlock) ? openBlock : null);
+  const [tab, setTab] = useState<"setup" | "live">(openTab === "live" ? "live" : "setup");
+  /** Open a stage; built stages open on their live controls once anything is scheduled. */
+  const setEditing = (id: string | null, t?: "setup" | "live") => {
+    setEditingRaw(id);
+    setTab(t ?? (id && live[id] && locked ? "live" : "setup"));
+  };
   const [confirmBuild, setConfirmBuild] = useState(false);
   const [pending, start] = useTransition();
   useEffect(() => {
@@ -282,10 +293,33 @@ export function Builder({ tid, divisionId, initial, built, hasStages, locked, ct
                   </Badge>
                   {editingBlock.name}
                 </SheetTitle>
-                <SheetDescription>Changes apply to the draft. Save, then Build to put them on the schedule.</SheetDescription>
+                <SheetDescription>
+                  {tab === "live" && live[editingBlock.id]
+                    ? "Running this stage: changes here take effect right away."
+                    : "Changes apply to the draft. Save, then Build to put them on the schedule."}
+                </SheetDescription>
               </SheetHeader>
+              {live[editingBlock.id] && (
+                <div className="px-4">
+                  <ToggleGroup type="single" variant="outline" value={tab} onValueChange={(v) => v && setTab(v as "setup" | "live")} aria-label="Panel">
+                    <ToggleGroupItem value="setup" className="px-3">
+                      Setup
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="live" className="px-3">
+                      Live {live[editingBlock.id]!.alert && <span className="size-2 rounded-full bg-warning" aria-label="needs attention" />}
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+              )}
               <div className="px-4 pb-8">
-                <BlockEditor plan={plan} block={editingBlock} onChange={setBlock} onDelete={() => removeBlock(editingBlock.id)} ctx={ctx} />
+                {tab === "live" && live[editingBlock.id] ? (
+                  <div className="flex flex-col gap-4">
+                    {dirty && <p className="rounded-md bg-warning/10 p-2 text-sm text-warning">You have unsaved setup changes. Save the draft before using live controls — they reload the page.</p>}
+                    {live[editingBlock.id]!.node}
+                  </div>
+                ) : (
+                  <BlockEditor plan={plan} block={editingBlock} onChange={setBlock} onDelete={() => removeBlock(editingBlock.id)} ctx={ctx} />
+                )}
               </div>
             </>
           )}

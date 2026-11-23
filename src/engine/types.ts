@@ -96,6 +96,8 @@ export interface RoundSchedule {
 }
 
 export interface PoolStageConfig {
+  /** Format-builder block this stage was built from. */
+  planBlock?: string;
   roundRobin: "full" | "partial";
   /** For partial round robin: matches per team. */
   matchesPerTeam?: number;
@@ -116,12 +118,18 @@ export type RefRule =
   /** Team in that seed line / slot, one per match in order. */
   | { kind: "slots"; slots: BracketSlot[] }
   /** Winners/losers of another wave's matches, one per match in order (same court order). */
-  | { kind: "wave"; round: number; wave: number; result: "winner" | "loser" };
+  | { kind: "wave"; round: number; wave: number; result: "winner" | "loser" }
+  /** One ref per match: a slot, or the winner/loser of a given match (1-based, court order) of an earlier wave. */
+  | { kind: "each"; refs: (EachRef | null)[] };
+
+export type EachRef = { slot: BracketSlot } | { round: number; wave: number; match: number; result: "winner" | "loser" };
 
 export interface SwissWave {
   label: string;
   schedule?: RoundSchedule;
   refs?: RefRule;
+  /** Record group this wave plays (later rounds). Unset: groups fill waves fewest wins first. */
+  group?: { wins: number; losses: number } | null;
 }
 
 export interface SwissRoundConfig {
@@ -139,6 +147,8 @@ export interface SwissDraw {
 }
 
 export interface SwissStageConfig {
+  /** Format-builder block this stage was built from. */
+  planBlock?: string;
   rounds: number;
   tiebreakers: TiebreakerKey[];
   /** Stage whose results set the initial Swiss order (the pool stage). Not used with `entry`. */
@@ -171,6 +181,8 @@ export interface SwissStageConfig {
 }
 
 export interface BracketStageConfig {
+  /** Format-builder block this stage was built from. */
+  planBlock?: string;
   thirdPlace: boolean;
   /**
    * Which finishing places feed this bracket.
