@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { CircleX, Hand, Info, Pencil, Pin, RotateCcw, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleX, ClipboardPen, Hand, Info, Pencil, Pin, RotateCcw, TriangleAlert, Undo2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ScoreDialog } from "../scores/ScoreDialog";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -64,6 +66,8 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Prop
   const [filter, setFilter] = useState<string>("all");
   const movedCount = matches.filter((m) => m.movedByHand).length;
   const [editing, setEditing] = useState<BoardMatch | null>(null);
+  const [scoring, setScoring] = useState<number | null>(null);
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   const columns = useMemo(() => {
@@ -103,6 +107,15 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Prop
 
   return (
     <div className="flex flex-col gap-4">
+      <ScoreDialog
+        tid={tid}
+        matchId={scoring}
+        onOpenMatch={setScoring}
+        onClose={(saved) => {
+          setScoring(null);
+          if (saved) router.refresh();
+        }}
+      />
       <ToggleGroup type="single" variant="outline" size="sm" value={filter} onValueChange={(v) => v && setFilter(v)} aria-label="Highlight pool" className="flex-wrap gap-2 shadow-none">
         {[{ id: "all", name: "All" }, ...pools.map((p) => ({ id: String(p.id), name: p.name })), ...(movedCount ? [{ id: "moved", name: `Moved by hand (${movedCount})` }] : [])].map((p) => (
           <ToggleGroupItem key={p.id} value={p.id} className="flex-none rounded-md! border! px-3">
@@ -235,9 +248,14 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Prop
                           </span>
                         ))}
                       </button>
-                      <Button type="button" variant="outline" size="sm" className="mt-2 w-full" onClick={() => setEditing(m)}>
-                        <Pencil /> Edit M{m.number}
-                      </Button>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <Button type="button" variant="outline" size="sm" onClick={() => setScoring(m.id)}>
+                          <ClipboardPen /> Score
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setEditing(m)}>
+                          <Pencil /> Edit
+                        </Button>
+                      </div>
                     </article>
                   </div>
                 );

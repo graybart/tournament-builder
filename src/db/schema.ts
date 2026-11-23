@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { BoardState } from "@/lib/board";
+import type { FormatPlan } from "@/engine/plan";
 import type {
   BracketSlot,
   MatchFormat,
@@ -65,6 +66,10 @@ export const divisions = pgTable(
     sortOrder: integer().notNull().default(0),
     /** Courts this division usually plays on (pre-checked when generating its schedule). Empty = all. */
     courtIds: jsonb().$type<number[]>().notNull().default([]),
+    /** The format builder's plan (draft). */
+    formatPlan: jsonb().$type<FormatPlan>(),
+    /** The plan as last built into stages and matches. */
+    formatBuilt: jsonb().$type<FormatPlan>(),
   },
   (t) => [index().on(t.tournamentId)],
 );

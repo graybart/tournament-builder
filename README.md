@@ -146,33 +146,37 @@ pnpm db:seed --divisions                   # two divisions: Men's (22 teams, Cou
   round is generated at a time once the previous round is final; odd counts get a bye (never twice for the
   same team). Brackets can be seeded from the Swiss standings.
 
-## Formats and the custom builder (Format tab)
+## Formats (Tournament Preferences → Format builder)
 
-The **Format** tab shows every stage in a division and lets you change where each bracket line
-comes from, how each round is scored, and who refs each match.
+The admin tabs are Settings, Teams, Tournament Preferences (Format builder, Pools, Brackets, and
+a link to public standings), Schedule, Scores (with the edit Log) and Boards.
 
-- **Easy modes:** pools → brackets, pools → Swiss → brackets, and **Split Swiss + pools (GT Classic)**.
-  GT Classic builds the whole day for 24 seeded teams on 6 courts:
-  Swiss for seeds 1–16 on Ct 1–4 and Pools X/Y for seeds 17–24 on Ct 5–6, then a Silver play-in
-  (13v20, 14v19, 15v18, 16v17) and 8-team Gold, Silver and Bronze brackets.
-  Courts and start times are set on the form. Times are *earliest starts*, so matches can run late.
-- **Record-group Swiss with draws:**
-  - Round 1 pairs the top half against the bottom half (1v9…), split into waves (1A/1B).
-  - Each later round is a **draw**: the app pairs teams at random within each W-L group, re-drawing to avoid rematches.
-    You can change any pair to match the physical draw or re-draw a group, then **Publish**.
-  - Groups play in waves, fewest wins first (2A = 0-1, 2B = 1-0; 3A = 1-1, 3B = 2-0).
-  - Teams stop after a set number of losses.
-  - The final order can be **tiered**: wins × 10, +1 for playing in the top group of the last round, then point diff, then set %.
-    It can also swap 3rd and 4th so #1 can't meet its last opponent before the final.
-- **Any line source:**
-  - a bracket line can be a division seed, a pool place, the better/other Nth across pools, a Swiss rank, the winner or loser of any match, or a fixed team;
-  - **rematch guard** lines are re-arranged with the fewest moves so first-round opponents haven't met (or weren't in the same pool). This covers the GT Gold 5/6 swap and the Bronze permutation;
-  - per-round scoring includes **start at** (e.g. 4-4; enter totals) and a **cap** (e.g. 29, which ends a set by one point);
-  - a bracket can play only its first N rounds (a play-in).
-- **Refs:** a Swiss wave's refs can be fixed teams or the winners/losers of an earlier wave, matched by court slot. Any match's ref can be set to any line source or result.
+The format builder describes a division's day as a **plan**: rounds of the day, each holding
+stages (pools, a Swiss, or brackets). Every team slot says where its team comes from: a division
+seed, a pool finish, a cross-pool pick ("better 1st"), a Swiss rank, the winner/loser of a match,
+or a fixed team. Three views edit the same plan, and you can switch at any time:
 
-Seed a demo: `pnpm db:seed --format gt-classic` (Swiss round 1 played, draw 1 ready). Add
-`--played all` to play out the whole day.
+- **Rounds** (AES-style): cards per round; click a stage to edit it in a side panel.
+- **Flow**: boxes per round with arrows showing how many teams move where; drag a box to another round.
+- **Grid**: every match the plan will create, sorted by time, with times, courts, labels and refs editable in place.
+
+**Save draft** keeps the plan; **Build schedule** replaces the division's stages and unplayed matches
+with it (refused once anything is scored). Checks flag problems as you go, for example a seed used
+twice or teams whose day ends early.
+
+- **Swiss is a stage type:**
+  - round 1 is the top half vs the bottom half (or 1v2, 3v4…), split into waves;
+  - each later round is a **draw** within W-L groups, one wave per group, fewest wins first. Each round can have its own scoring;
+  - teams can stop after N losses, and the final order can be tiered (wins×10, +1 for the top group of the last round);
+  - live draws run below the builder: **Draw**, edit pairs to match the physical draw or re-draw a group, then **Publish**.
+- **Brackets:**
+  - any line source, plus a play-in option (play only the first N rounds);
+  - per-round scoring and per-round times and courts, with overrides per match;
+  - a **rematch guard** moves the lines you pick with the fewest moves, so first-round opponents haven't met before (or weren't in the same pool).
+- **Scoring options:** "start at" (e.g. 4-4; enter totals) and a cap (e.g. 29).
+
+Seed a demo built from a GT Classic plan: `pnpm db:seed --format gt-classic` (Swiss round 1 played, draw 1 ready).
+Add `--played all` to play out the whole day.
 
 ## Live court scoreboards (Boards tab)
 

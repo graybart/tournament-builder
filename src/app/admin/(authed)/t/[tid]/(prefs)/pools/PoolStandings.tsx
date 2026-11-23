@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getPoolStageData } from "@/db/queries";
 import { getDivisionContext } from "@/lib/division";
@@ -11,15 +10,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-export const dynamic = "force-dynamic";
-
-export default async function StandingsPage({ params }: { params: Promise<{ tid: string }> }) {
-  const tid = Number((await params).tid);
+/** Pool standings with the manual-order editor for ties nothing else breaks. */
+export async function PoolStandings({ tid }: { tid: number }) {
   const dctx = await getDivisionContext(tid);
   const data = await getPoolStageData(tid, dctx.current?.id);
-  if (!data) notFound();
+  if (!data) return null;
   const { tournament: t, stage } = data;
-  if (!stage) return <Card className="items-center p-8 text-muted-foreground">No pool stage.</Card>;
+  if (!stage || data.pools.length === 0) return null;
   const name = new Map(data.teams.map((x) => [x.id, x.name]));
   const nameOf = (id: number) => name.get(id) ?? "?";
   const all = poolStandings(stage, data.pools, data.members, data.matches, nameOf);
@@ -28,7 +25,10 @@ export default async function StandingsPage({ params }: { params: Promise<{ tid:
   const showSplits = stage.matchFormat.mode === "fixed_sets";
 
   return (
-    <div className="flex flex-col gap-4">
+    <section className="flex flex-col gap-4" aria-labelledby="pool-standings">
+      <h2 id="pool-standings" className="text-lg font-bold">
+        Standings and ties
+      </h2>
       <p className="text-sm text-muted-foreground">
         Tiebreakers in order: {tbs.map((k) => TIEBREAKER_LABELS[k]).join(" → ")}.{" "}
         <Link href={`/admin/t/${t.id}`} className="font-semibold text-link underline-offset-2 hover:underline">
@@ -65,6 +65,6 @@ export default async function StandingsPage({ params }: { params: Promise<{ tid:
           </Card>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
+import { eq } from "drizzle-orm";
+import { divisions } from "@/db/schema";
+import { getMatchForScoring, getTournament } from "@/db/queries";
+import { formatTime } from "@/lib/time";
 import { bump } from "@/db/mutate";
 import { ScheduleError } from "@/db/schedule";
 import { nextOnCourt, saveScore, setPoolOverride, VersionConflict, type MatchStatus } from "@/db/scores";
@@ -60,10 +64,39 @@ export async function setPoolOverrideAction(tid: number, poolId: number, order: 
       await setPoolOverride(tx, tid, poolId, order && order.length ? order.map(Number) : null);
       await bump(tx, tid);
     });
-    revalidatePath(`/admin/t/${tid}/standings`);
+    revalidatePath(`/admin/t/${tid}/pools`);
     return { ok: true as const };
   } catch (e) {
     if (e instanceof ScheduleError) return { ok: false as const, message: e.message };
     throw e;
   }
 }
+
+/** Everything the score dialog needs for one match. */
+export async function getScoreDialogAction(tid: number, matchId: number) {
+  await requireAdmin();
+  const [t, row] = await Promise.all([getTournament(tid), getMatchForScoring(tid, matchId)]);
+  if (!t || !row) return null;
+  const { m, stage, court, pool } = row;
+  const [div] = t.settings.multiDivision ? await db.select().from(divisions).where(eq(divisions.id, stage.divisionId)) : [];
+  return {
+    tid: t.id,
+    slug: t.slug,
+    courtId: m.courtId,
+    format: m.matchFormat ?? stage.matchFormat,
+    match: {
+      id: m.id,
+      number: m.number,
+      version: m.version,
+      status: m.status,
+      sets: m.sets,
+      teamA: row.teamA,
+      teamB: row.teamB,
+      work: row.work,
+      court: court?.name ?? "No court",
+      label: (div ? `${div.code.trim() || div.name} · ` : "") + (pool?.name ?? stage.name) + (m.label ? ` · ${m.label}` : ""),
+      time: formatTime(m.actualStart ?? m.estStart, t.timezone),
+    },
+  };
+}
+export type ScoreDialogData = NonNullable<Awaited<ReturnType<typeof getScoreDialogAction>>>;

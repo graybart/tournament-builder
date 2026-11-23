@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SubNav } from "@/components/admin/SubNav";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function AuditPage({
 
   return (
     <div className="flex flex-col gap-4">
+      <SubNav items={[{ href: `/admin/t/${view.tournament.id}/scores`, label: "Matches" }, { href: `/admin/t/${view.tournament.id}/audit`, label: "Log" }]} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold">Score edit log{matchId && log[0] ? ` · M${log[0].number}` : ""}</h2>
         {matchId && (
@@ -47,7 +49,7 @@ export default async function AuditPage({
               <li key={a.id}>
                 <Card className={cn("gap-1 px-4 py-3", correction && "border-warning")}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                    <Link href={`/admin/t/${tid}/scores/${a.matchId}`} className="font-bold underline-offset-2 hover:underline">
+                    <Link href={`/admin/t/${tid}/scores?match=${a.matchId}`} className="font-bold underline-offset-2 hover:underline">
                       M{number}: {teamAId ? name.get(teamAId) : "TBD"} vs {teamBId ? name.get(teamBId) : "TBD"}
                     </Link>
                     <span className="text-muted-foreground">

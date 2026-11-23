@@ -391,7 +391,7 @@ function SwissSection({
                 .filter((m) => m.round === r)
                 .map((m) => (
                   <li key={m.id} className="flex flex-wrap justify-between gap-2 px-3 py-2">
-                    <a href={`/admin/t/${tid}/scores/${m.id}`} className="font-medium underline-offset-2 hover:underline">
+                    <a href={`/admin/t/${tid}/scores?match=${m.id}`} className="font-medium underline-offset-2 hover:underline">
                       {m.label ?? `M${m.number}`}: {m.teamAId ? nameOf(m.teamAId) : "TBD"} vs {m.teamBId ? nameOf(m.teamBId) : "TBD"}
                     </a>
                     <span className="text-muted-foreground">{m.status === "final" ? formatSets(m.sets) : `${courtName(m.courtId)} · ${formatTime(m.estStart, tz)}`}</span>

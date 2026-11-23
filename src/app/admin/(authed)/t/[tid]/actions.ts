@@ -527,3 +527,87 @@ export async function redistributeTeams(formData: FormData) {
   });
   done(path, "Teams re-distributed by seed (snake).");
 }
+
+export interface TeamEdit {
+  id: number;
+  name: string;
+  club: string;
+  seed: number | null;
+  divisionId: number;
+}
+
+/**
+ * Save the whole Teams tab at once: edits, new rows (negative ids) and deletions.
+ * Nothing is written unless every change is valid.
+ */
+export async function saveTeamsAction(tid: number, rows: TeamEdit[], deleted: number[] = []): Promise<{ ok: boolean; message: string }> {
+  await requireAdmin();
+  const names = new Map<string, string>();
+  for (const r of rows) {
+    const n = r.name.trim();
+    if (!n) return { ok: false, message: "Every team needs a name." };
+    const k = n.toLowerCase();
+    if (names.has(k)) return { ok: false, message: `Two teams are named "${n}".` };
+    names.set(k, n);
+  }
+  try {
+    const changed = await db.transaction(async (tx) => {
+      const existing = await tx.select().from(teams).where(eq(teams.tournamentId, tid));
+      const byId = new Map(existing.map((t) => [t.id, t]));
+      // Deletions first, so a deleted team's name can be reused.
+      let removed = 0;
+      for (const id of deleted) {
+        const team = byId.get(id);
+        if (!team) continue;
+        const stage = await poolStageOf(tx, tid, team.divisionId);
+        if (stage && (await poolScheduleExists(stage.id))) throw new ScheduleError(`${team.name} can't be deleted: ${LOCKED_MSG}`);
+        await tx.delete(teams).where(and(eq(teams.id, id), eq(teams.tournamentId, tid)));
+        byId.delete(id);
+        removed++;
+      }
+      // Names must also be unique against teams not on this page (other divisions).
+      const others = [...byId.values()].filter((t) => !rows.some((r) => r.id === t.id));
+      for (const o of others) {
+        if (names.has(o.name.toLowerCase())) throw new ScheduleError(`Another team is already named "${o.name}".`);
+      }
+      let n = 0;
+      let added = 0;
+      for (const r of rows) {
+        if (r.id < 0) {
+          const [target] = await tx.select().from(divisions).where(and(eq(divisions.id, r.divisionId), eq(divisions.tournamentId, tid)));
+          if (!target) throw new ScheduleError("Division not found.");
+          await tx.insert(teams).values({ tournamentId: tid, divisionId: target.id, name: r.name.trim(), club: r.club.trim(), seed: r.seed && r.seed > 0 ? Math.floor(r.seed) : null });
+          added++;
+          continue;
+        }
+        const team = byId.get(r.id);
+        if (!team) continue;
+        const name = r.name.trim();
+        const club = r.club.trim();
+        const seed = r.seed && r.seed > 0 ? Math.floor(r.seed) : null;
+        const divisionId = r.divisionId || team.divisionId;
+        if (team.name === name && team.club === club && team.seed === seed && team.divisionId === divisionId) continue;
+        if (divisionId !== team.divisionId) {
+          const [target] = await tx.select().from(divisions).where(and(eq(divisions.id, divisionId), eq(divisions.tournamentId, tid)));
+          if (!target) throw new ScheduleError("Division not found.");
+          const oldStage = await poolStageOf(tx, tid, team.divisionId);
+          if (oldStage) {
+            const [m] = await tx.select({ n: sql<number>`count(*)::int` }).from(matches).where(eq(matches.stageId, oldStage.id));
+            if ((m?.n ?? 0) > 0) throw new ScheduleError(`${name}'s division already has a pool schedule, so it can't change division.`);
+            const ids = (await tx.select({ id: pools.id }).from(pools).where(eq(pools.stageId, oldStage.id))).map((p) => p.id);
+            if (ids.length) await tx.delete(poolTeams).where(and(eq(poolTeams.teamId, team.id), inArray(poolTeams.poolId, ids)));
+          }
+        }
+        await tx.update(teams).set({ name, club, seed, divisionId }).where(eq(teams.id, team.id));
+        n++;
+      }
+      if (n || added || removed) await bump(tx, tid);
+      return [n && `updated ${n}`, added && `added ${added}`, removed && `deleted ${removed}`].filter(Boolean).join(", ");
+    });
+    revalidatePath(`/admin/t/${tid}`, "layout");
+    return { ok: true, message: changed ? `Saved: ${changed}.` : "Nothing to save." };
+  } catch (e) {
+    if (e instanceof ScheduleError) return { ok: false, message: e.message };
+    throw e;
+  }
+}

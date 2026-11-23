@@ -4,7 +4,8 @@ import { getDivisionContext } from "@/lib/division";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { roundRobinMatchCount } from "@/engine/pools";
-import { addPool, deletePool, moveTeam, redistributeTeams, renamePool } from "../actions";
+import { addPool, deletePool, moveTeam, redistributeTeams, renamePool } from "../../actions";
+import { PoolStandings } from "./PoolStandings";
 import { ChevronDown, Lock, Plus, Shuffle, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -169,6 +170,7 @@ export default async function PoolsPage({
           </CardContent>
         </Card>
       )}
+      <PoolStandings tid={t.id} />
     </div>
   );
 }

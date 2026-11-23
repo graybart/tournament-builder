@@ -31,6 +31,7 @@ export const hrefs = {
   stage: (view: View, id: number) => `${base(view)}/brackets/${id}`,
   division: (view: View, id: number) => `${base(view)}/divisions/${id}`,
   court: (view: View, id: number) => `${base(view)}/courts/${id}`,
+  grid: (view: View) => `${base(view)}/grid`,
 };
 
 /** "~10:40 AM" for estimates, "10:32 AM" once started. Adds the weekday for multi-day events. */

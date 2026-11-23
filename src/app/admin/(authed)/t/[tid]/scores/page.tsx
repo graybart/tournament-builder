@@ -5,6 +5,7 @@ import { formatSets } from "@/engine/score";
 import { formatTime } from "@/lib/time";
 import { ScoresList, type ListMatch } from "./ScoresList";
 import { Card } from "@/components/ui/card";
+import { SubNav } from "@/components/admin/SubNav";
 
 export const dynamic = "force-dynamic";
 
@@ -46,11 +47,18 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
       needsReview: m.needsReview,
     }));
 
+  const nav = <SubNav items={[{ href: `/admin/t/${t.id}/scores`, label: "Matches" }, { href: `/admin/t/${t.id}/audit`, label: "Log" }]} />;
   if (list.length === 0) {
-    return <Card className="items-center p-8 text-center text-muted-foreground">No matches yet. Generate the pool schedule on the Schedule tab first.</Card>;
+    return (
+      <>
+        {nav}
+        <Card className="items-center p-8 text-center text-muted-foreground">No matches yet. Generate the pool schedule on the Schedule tab first.</Card>
+      </>
+    );
   }
   return (
     <div className="mx-auto max-w-xl">
+      {nav}
       <ScoresList tid={t.id} courts={courts.map((c) => ({ id: c.id, name: c.name }))} matches={list} />
     </div>
   );

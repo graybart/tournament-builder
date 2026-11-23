@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ScoreDialog } from "./ScoreDialog";
 import { ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,16 @@ export function ScoresList({ tid, courts, matches }: { tid: number; courts: { id
   const [court, setCourt] = useState<number | "all">("all");
   const [q, setQ] = useState("");
   const [showDone, setShowDone] = useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const asked = Number(params.get("match"));
+  const [openId, setOpenId] = useState<number | null>(asked > 0 ? asked : null);
+  const openMatch = (id: number | null) => {
+    setOpenId(id);
+    // Keep the open match in the URL so a reload (or a shared link) reopens it.
+    router.replace(id ? `${pathname}?match=${id}` : pathname, { scroll: false });
+  };
 
   // Remember the organizer's court on this device.
   useEffect(() => {
@@ -63,10 +74,11 @@ export function ScoresList({ tid, courts, matches }: { tid: number; courts: { id
 
   const Row = ({ m }: { m: ListMatch }) => (
     <li>
-      <Link
-        href={`/admin/t/${tid}/scores/${m.id}`}
+      <button
+        type="button"
+        onClick={() => openMatch(m.id)}
         className={cn(
-          "flex min-h-16 flex-col gap-1 rounded-xl border-2 bg-card px-3 py-2.5 shadow-xs transition-colors hover:bg-accent/50",
+          "flex min-h-16 w-full flex-col gap-1 rounded-xl border-2 bg-card px-3 py-2.5 text-left shadow-xs transition-colors hover:bg-accent/50",
           m.status === "live" ? "border-live" : m.needsReview ? "border-warning" : "border-border",
         )}
       >
@@ -86,12 +98,21 @@ export function ScoresList({ tid, courts, matches }: { tid: number; courts: { id
           {m.needsReview && <Badge variant="warning">CHECK</Badge>}
           <span className="tabular-nums">{m.score}</span>
         </span>
-      </Link>
+      </button>
     </li>
   );
 
   return (
     <div className="flex flex-col gap-4">
+      <ScoreDialog
+        tid={tid}
+        matchId={openId}
+        onOpenMatch={(id) => openMatch(id)}
+        onClose={(saved) => {
+          openMatch(null);
+          if (saved) router.refresh();
+        }}
+      />
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input id="search" type="search" aria-label="Find a match" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Team name or match number" className="rounded-full pl-10" />

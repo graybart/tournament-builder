@@ -47,11 +47,15 @@ interface Props {
     time: string;
   };
   format: MatchFormat;
+  /** In the score dialog: open another match there instead of navigating. */
+  onOpenMatch?: (id: number) => void;
+  /** Called after any successful save. */
+  onSaved?: () => void;
 }
 
 type Row = { a: string; b: string };
 
-export function ScoreForm({ tid, slug, courtId, match, format }: Props) {
+export function ScoreForm({ tid, slug, courtId, match, format, onOpenMatch, onSaved }: Props) {
   const rowCount = format.sets;
   const [rows, setRows] = useState<Row[]>(() =>
     Array.from({ length: rowCount }, (_, i) => ({
@@ -101,6 +105,7 @@ export function ScoreForm({ tid, slug, courtId, match, format }: Props) {
         setVersion(res.version);
         setStatus(res.status);
         setReason("");
+        onSaved?.();
       }
     });
   };
@@ -307,12 +312,22 @@ export function ScoreForm({ tid, slug, courtId, match, format }: Props) {
         </CardContent>
       </Card>
 
-      {result && <ResultBanner tid={tid} result={result} onOverwrite={(v) => setVersion(v)} />}
+      {result && <ResultBanner tid={tid} result={result} onOverwrite={(v) => setVersion(v)} onOpenMatch={onOpenMatch} />}
     </div>
   );
 }
 
-function ResultBanner({ tid, result, onOverwrite }: { tid: number; result: SaveResult; onOverwrite: (version: number) => void }) {
+function ResultBanner({
+  tid,
+  result,
+  onOverwrite,
+  onOpenMatch,
+}: {
+  tid: number;
+  result: SaveResult;
+  onOverwrite: (version: number) => void;
+  onOpenMatch?: (id: number) => void;
+}) {
   if (result.ok) {
     return (
       <Alert variant="success" role="status">
@@ -320,11 +335,17 @@ function ResultBanner({ tid, result, onOverwrite }: { tid: number; result: SaveR
         <AlertTitle>{result.changed ? `Saved — ${result.status}.` : "No changes to save."}</AlertTitle>
         {result.next && (
           <AlertDescription className="mt-2 w-full">
-            <Button asChild className="w-full">
-              <Link href={`/admin/t/${tid}/scores/${result.next.id}`}>
+            {onOpenMatch ? (
+              <Button type="button" className="w-full" onClick={() => onOpenMatch(result.next!.id)}>
                 Next on this court: M{result.next.number} <ArrowRight />
-              </Link>
-            </Button>
+              </Button>
+            ) : (
+              <Button asChild className="w-full">
+                <Link href={`/admin/t/${tid}/scores/${result.next.id}`}>
+                  Next on this court: M{result.next.number} <ArrowRight />
+                </Link>
+              </Button>
+            )}
           </AlertDescription>
         )}
       </Alert>

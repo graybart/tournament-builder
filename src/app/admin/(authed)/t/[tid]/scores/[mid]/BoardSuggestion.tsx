@@ -32,14 +32,23 @@ export function BoardSuggestion({
   const board = freshBoard(boards, courtId);
   const [aStartsLeft, setAStartsLeft] = useState(true);
   const [switchSides, setSwitchSides] = useState(true);
-  if (!board) return null;
+  if (!courtId) return null;
+  if (!board)
+    return (
+      <section aria-label="Scoreboard recorded score" className="flex flex-col gap-1 rounded-xl border border-dashed p-4 text-sm">
+        <span className="flex items-center gap-1.5 font-bold">
+          <Radio className="size-4" /> Scoreboard recorded score
+        </span>
+        <span className="text-muted-foreground">No live scoreboard data from this court in the last 2 minutes.</span>
+      </section>
+    );
   const sets = boardToSets(board.state, { aStartsLeft, switchSides }).slice(0, maxSets);
   const ago = Math.max(0, Math.round((Date.now() - new Date(board.receivedAt).getTime()) / 1000));
   return (
     <section aria-label="Court scoreboard suggestion" className="flex flex-col gap-3 rounded-xl border border-live/40 bg-live/5 p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-sm font-bold text-live">
-          <Radio className="size-4 animate-pulse" /> Court scoreboard
+          <Radio className="size-4 animate-pulse" /> Scoreboard recorded score
         </span>
         <span className="text-xs text-muted-foreground">
           {boardSummary(board.state)} · {ago < 5 ? "just now" : `${ago}s ago`}
@@ -65,21 +74,17 @@ export function BoardSuggestion({
         </span>
       </div>
       {sets.length > 0 ? (
-        <ol className="flex flex-wrap gap-2 text-sm tabular-nums">
-          {sets.map((s, i) => (
-            <li key={i} className="rounded-md border bg-card px-2.5 py-1">
-              <span className="text-muted-foreground">S{i + 1}</span> {s.a}–{s.b}
-            </li>
-          ))}
-          <li className="self-center text-xs text-muted-foreground">
-            ({teamA} first, {teamB} second)
-          </li>
-        </ol>
+        <p className="text-base font-semibold tabular-nums">
+          {sets.map((s, i) => `Set ${i + 1}: ${s.a} - ${s.b}`).join(", ")}
+          <span className="block text-xs font-normal text-muted-foreground">
+            {teamA} first, {teamB} second
+          </span>
+        </p>
       ) : (
         <p className="text-sm text-muted-foreground">Board is at 0–0.</p>
       )}
-      <Button type="button" variant="outline" size="sm" className="self-start" disabled={!sets.length} onClick={() => onUse(sets)}>
-        <ArrowDownToLine /> Use board scores
+      <Button type="button" size="sm" className="self-start" disabled={!sets.length} onClick={() => onUse(sets)}>
+        <ArrowDownToLine /> Import live scores
       </Button>
       <p className="text-xs text-muted-foreground">Check before saving — the board isn’t tied to this match and may show a different one.</p>
     </section>

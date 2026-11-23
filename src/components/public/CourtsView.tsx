@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, MonitorPlay } from "lucide-react";
+import { ChevronDown, ChevronLeft, MonitorPlay } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { View } from "@/lib/publicView";
 import { formatTime, zonedDate } from "@/lib/time";
@@ -11,7 +11,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useLive } from "./LiveProvider";
 import { Empty, MatchCard, MatchMenu, PageTitle, SectionLabel, hrefs, shortCourt, winnerSide } from "./bits";
 import { SearchBox } from "./TeamsView";
@@ -25,7 +24,7 @@ const MIN = 60_000;
 
 /**
  * Court grid like Otto: courts down the side, time across the top, each match a card placed at
- * its (estimated) time. Filters: day, division, team search, and zoom (15- or 45-minute columns).
+ * its (estimated) time. Filters: day, division, team search, 15-minute columns.
  */
 export function GridView() {
   const { view, snap } = useLive();
@@ -43,8 +42,8 @@ export function GridView() {
   const [day, setDay] = useState<string>(() => (days.includes(today) ? today : (days[0] ?? today)));
   const [div, setDiv] = useState<number>(0);
   const [q, setQ] = useState("");
-  const [zoom, setZoom] = useState<15 | 45>(15);
-  const pxPerMin = zoom === 15 ? 4.4 : 2.2;
+  const zoom = 15; // minutes per column
+  const pxPerMin = 4.4;
 
   const dayMatches = snap.matches.filter((m) => {
     const d = view.startOf(m);
@@ -104,14 +103,6 @@ export function GridView() {
         <div className="min-w-40 flex-1">
           <SearchBox value={q} onChange={setQ} placeholder="Find a team" label="Find a team" />
         </div>
-        <ToggleGroup type="single" variant="outline" size="sm" value={String(zoom)} onValueChange={(v) => v && setZoom(Number(v) as 15 | 45)} aria-label="Zoom">
-          <ToggleGroupItem value="15" className="px-3">
-            15 min
-          </ToggleGroupItem>
-          <ToggleGroupItem value="45" className="px-3">
-            45 min
-          </ToggleGroupItem>
-        </ToggleGroup>
       </div>
 
       {!dayMatches.length ? (
@@ -161,7 +152,7 @@ export function GridView() {
                         className="absolute top-1.5"
                         style={{ left: LABEL_W + ((s - t0) / MIN) * pxPerMin + 2, width: Math.max(80, ((e - s) / MIN) * pxPerMin - 4), height: ROW_H - 12 }}
                       >
-                        <GridCard view={view} m={m} dim={!hit(m)} found={!!query && hit(m)} compact={zoom === 45} />
+                        <GridCard view={view} m={m} dim={!hit(m)} found={!!query && hit(m)} compact={false} />
                       </div>
                     );
                   })}
@@ -241,6 +232,11 @@ export function CourtView({ courtId }: { courtId: number }) {
   const done = q.filter((m) => m.status === "final");
   return (
     <div className="flex flex-col gap-5">
+      <Button asChild variant="ghost" size="sm" className="-mb-3 -ml-2 self-start text-muted-foreground">
+        <Link href={hrefs.grid(view)}>
+          <ChevronLeft /> All courts
+        </Link>
+      </Button>
       <PageTitle
         sub={`${upcoming.length + (now ? 1 : 0)} to play · ${done.length} final`}
         right={
