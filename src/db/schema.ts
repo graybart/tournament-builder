@@ -12,6 +12,7 @@ import {
   index,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { BoardState } from "@/lib/board";
 import type {
   BracketSlot,
   MatchFormat,
@@ -79,9 +80,23 @@ export const courts = pgTable(
     sortOrder: integer().notNull().default(0),
     /** Live-stream link for this court (optional). */
     streamUrl: text(),
+    /** Secret the court's scoreboard device sends with each update (null = no device set up). */
+    boardKey: text(),
   },
-  (t) => [index().on(t.tournamentId)],
+  (t) => [index().on(t.tournamentId), uniqueIndex("courts_board_key").on(t.boardKey)],
 );
+
+/** Latest state reported by each court's scoreboard device. Not tied to a match. */
+export const courtBoards = pgTable("court_boards", {
+  courtId: integer()
+    .primaryKey()
+    .references(() => courts.id, { onDelete: "cascade" }),
+  tournamentId: integer()
+    .notNull()
+    .references(() => tournaments.id, { onDelete: "cascade" }),
+  state: jsonb().$type<BoardState>().notNull(),
+  receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
 
 export const teams = pgTable(
   "teams",
@@ -285,3 +300,4 @@ export type Stage = typeof stages.$inferSelect;
 export type Pool = typeof pools.$inferSelect;
 export type Match = typeof matches.$inferSelect;
 export type ScoreAudit = typeof scoreAudit.$inferSelect;
+export type CourtBoard = typeof courtBoards.$inferSelect;

@@ -18,6 +18,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BoardChip } from "@/components/BoardDisplay";
+import { useLiveBoards } from "./useLiveBoards";
 
 export function base(view: View) {
   return `/${view.snap.tournament.slug}`;
@@ -180,6 +182,9 @@ export function MatchCard({
 }) {
   const winner = winnerSide(m);
   const stream = view.streamOf(m);
+  const { board: boardOf } = useLiveBoards();
+  // The court's scoreboard belongs to whatever is on court now (not tied to a match by the device).
+  const board = m.status !== "final" && m.courtId && view.nowAndNext(m.courtId).now?.id === m.id ? boardOf(m.courtId) : null;
   const side = (s: "a" | "b") => {
     const id = s === "a" ? m.a : m.b;
     const { name, placeholder } = view.slotName(m, s);
@@ -229,6 +234,12 @@ export function MatchCard({
           <MatchMenu view={view} m={m} />
         </span>
       </div>
+      {board && (
+        <div className="flex items-center justify-between gap-2 border-b bg-live/5 px-3 py-1">
+          <BoardChip board={board} className="bg-transparent px-0" />
+          <span className="text-[11px] text-muted-foreground">Court scoreboard</span>
+        </div>
+      )}
       {role === "work" && (
         <div className="flex items-center gap-1.5 bg-accent px-3 py-1 text-sm font-semibold text-accent-foreground">
           <ClipboardList className="size-4" /> {view.teamName(highlightTeamId ?? null)} works this match

@@ -43,6 +43,13 @@
       "when": 1795272239267,
       "tag": "0005_divisions_slots_streams",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795401841846,
+      "tag": "0006_court_boards",
+      "breakpoints": true
     }
   ]
 }

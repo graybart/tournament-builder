@@ -1,8 +1,8 @@
 import "server-only";
 import { cache } from "react";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "./client";
-import { bracketSeeds, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
+import { bracketSeeds, courtBoards, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
 import { swissStandings } from "./brackets";
 import { poolStandings } from "@/lib/poolStandings";
 import type { BracketStageConfig, SwissStageConfig } from "@/engine/types";
@@ -13,7 +13,12 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 /** Current revision for a slug (cheap; polled by every viewer through the CDN). */
 export async function getRevision(slug: string) {
   const [t] = await db
-    .select({ rev: tournaments.revision, updatedAt: tournaments.updatedAt })
+    .select({
+      rev: tournaments.revision,
+      updatedAt: tournaments.updatedAt,
+      // Any court scoreboard reported in the last 2 minutes? Pages only poll boards when so.
+      boards: sql<boolean>`exists (select 1 from ${courtBoards} where ${courtBoards.tournamentId} = ${tournaments.id} and ${courtBoards.receivedAt} > now() - interval '2 minutes')`,
+    })
     .from(tournaments)
     .where(eq(tournaments.slug, slug));
   return t ?? null;

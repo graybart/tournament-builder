@@ -15,6 +15,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useLive } from "./LiveProvider";
 import { Empty, MatchCard, MatchMenu, PageTitle, SectionLabel, hrefs, shortCourt, winnerSide } from "./bits";
 import { SearchBox } from "./TeamsView";
+import { BoardPanel } from "@/components/BoardDisplay";
+import { useLiveBoards } from "./useLiveBoards";
 
 const ROW_H = 100;
 const LABEL_W = 64;
@@ -27,6 +29,7 @@ const MIN = 60_000;
  */
 export function GridView() {
   const { view, snap } = useLive();
+  const { board } = useLiveBoards();
   const scroller = useRef<HTMLDivElement>(null);
   const days = useMemo(() => {
     const set = new Set<string>();
@@ -140,6 +143,11 @@ export function GridView() {
                   style={{ width: LABEL_W }}
                 >
                   {shortCourt(c.name)}
+                  {board(c.id) && (
+                    <span className="rounded bg-live/10 px-1 text-[10px] font-bold text-live tabular-nums" title="Live court scoreboard">
+                      {board(c.id)!.state.left}–{board(c.id)!.state.right}
+                    </span>
+                  )}
                   {c.stream && <MonitorPlay className="size-3.5 text-link" />}
                 </Link>
                 {dayMatches
@@ -223,6 +231,8 @@ function GridCard({ view, m, dim, found, compact }: { view: View; m: SnapMatch; 
 /** One court's queue: on now, coming up, completed. */
 export function CourtView({ courtId }: { courtId: number }) {
   const { view } = useLive();
+  const { board: boardOf } = useLiveBoards();
+  const board = boardOf(courtId);
   const court = view.courtById.get(courtId);
   if (!court) return <Empty>Court not found.</Empty>;
   const q = view.courtQueue(courtId);
@@ -245,6 +255,7 @@ export function CourtView({ courtId }: { courtId: number }) {
       >
         {court.name}
       </PageTitle>
+      {board && <BoardPanel board={board} />}
       {now && (
         <section aria-labelledby="cn" className="flex flex-col gap-2">
           <SectionLabel id="cn">{now.status === "live" ? "On court now" : "Up next"}</SectionLabel>

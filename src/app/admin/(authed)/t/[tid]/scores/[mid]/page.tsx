@@ -38,6 +38,8 @@ export default async function ScoreMatchPage({ params }: { params: Promise<{ tid
         // success banner. Taking someone else's version is a full reload anyway.
         key={m.id}
         tid={t.id}
+        slug={t.slug}
+        courtId={m.courtId}
         format={stage.matchFormat}
         match={{
           id: m.id,

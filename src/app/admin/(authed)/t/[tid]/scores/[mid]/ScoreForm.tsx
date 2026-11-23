@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { BoardSuggestion } from "./BoardSuggestion";
 import { matchResult, setTarget, validateSets } from "@/engine/score";
 import type { MatchFormat, SetScore } from "@/engine/types";
 import { saveScoreAction, type SaveResult } from "../actions";
@@ -29,6 +30,8 @@ type Status = "scheduled" | "live" | "final";
 
 interface Props {
   tid: number;
+  slug: string;
+  courtId: number | null;
   match: {
     id: number;
     number: number;
@@ -47,7 +50,7 @@ interface Props {
 
 type Row = { a: string; b: string };
 
-export function ScoreForm({ tid, match, format }: Props) {
+export function ScoreForm({ tid, slug, courtId, match, format }: Props) {
   const rowCount = format.sets;
   const [rows, setRows] = useState<Row[]>(() =>
     Array.from({ length: rowCount }, (_, i) => ({
@@ -148,6 +151,18 @@ export function ScoreForm({ tid, match, format }: Props) {
           {format.mode === "fixed_sets" ? `${format.sets} sets` : `Best of ${format.sets}`} to {format.targets.join("/")}, win by {format.winBy}
         </div>
       </Card>
+
+      <BoardSuggestion
+        slug={slug}
+        courtId={courtId}
+        teamA={match.teamA}
+        teamB={match.teamB}
+        maxSets={rowCount}
+        onUse={(sets) => {
+          setRows(Array.from({ length: rowCount }, (_, i) => ({ a: sets[i] ? String(sets[i]!.a) : "", b: sets[i] ? String(sets[i]!.b) : "" })));
+          setPendingWarn(null);
+        }}
+      />
 
       <Card>
         <CardContent>

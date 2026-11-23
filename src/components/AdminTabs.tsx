@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarClock, ClipboardPen, History, LayoutGrid, ListOrdered, Network, Settings, Users } from "lucide-react";
+import { CalendarClock, ClipboardPen, History, LayoutGrid, ListOrdered, Network, Radio, Settings, Users, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function AdminTabs({ tid }: { tid: number }) {
@@ -16,6 +16,7 @@ export function AdminTabs({ tid }: { tid: number }) {
     { href: `${base}/scores`, label: "Scores", icon: ClipboardPen },
     { href: `${base}/standings`, label: "Standings", icon: ListOrdered },
     { href: `${base}/brackets`, label: "Brackets", icon: Network },
+    { href: `${base}/boards`, label: "Boards", icon: Radio },
     { href: `${base}/audit`, label: "Log", icon: History },
   ];
   return (

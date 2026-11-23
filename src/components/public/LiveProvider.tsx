@@ -13,6 +13,8 @@ interface Live {
   /** A newer revision exists but couldn't be downloaded yet. */
   behind: boolean;
   mounted: boolean;
+  /** A court scoreboard reported recently (pages showing boards poll them only then). */
+  boardsLive: boolean;
 }
 
 const Ctx = createContext<Live | null>(null);
@@ -45,6 +47,7 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
   const [online, setOnline] = useState(true);
   const [behind, setBehind] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [boardsLive, setBoardsLive] = useState(false);
   const revRef = useRef(initial.rev);
 
   useEffect(() => {
@@ -81,7 +84,8 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
         const bucket = Math.floor(Date.now() / 5000);
         const r = await fetch(`/api/t/${encodeURIComponent(slug)}/rev?b=${bucket}`);
         if (!r.ok) throw new Error(String(r.status));
-        const { rev } = (await r.json()) as { rev: number };
+        const { rev, boards } = (await r.json()) as { rev: number; boards?: boolean };
+        setBoardsLive(!!boards);
         if (rev !== revRef.current) {
           const s = await fetch(`/api/t/${encodeURIComponent(slug)}/snapshot?rev=${rev}&v=${SNAPSHOT_VERSION}`);
           if (!s.ok) throw new Error(String(s.status));
@@ -122,7 +126,8 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
-    schedule(nextDelay(0, Date.now() > endDay));
+    // First check soon after load (learns whether court scoreboards are live), then the normal cadence.
+    schedule(1500);
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -133,6 +138,6 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
   }, [initial.tournament.slug, initial.tournament.endDate]);
 
   const view = useMemo(() => new View(snap, now), [snap, now]);
-  const value = useMemo(() => ({ snap, view, lastOk, online, behind, mounted }), [snap, view, lastOk, online, behind, mounted]);
+  const value = useMemo(() => ({ snap, view, lastOk, online, behind, mounted, boardsLive }), [snap, view, lastOk, online, behind, mounted, boardsLive]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

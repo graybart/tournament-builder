@@ -12,7 +12,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const r = await getRevision(slug);
   if (!r) return new Response("Not found", { status: 404, headers: { "Cache-Control": "public, s-maxage=30" } });
-  return new Response(JSON.stringify({ rev: r.rev, updatedAt: r.updatedAt.toISOString() }), {
+  return new Response(JSON.stringify({ rev: r.rev, updatedAt: r.updatedAt.toISOString(), boards: !!r.boards }), {
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=10",
