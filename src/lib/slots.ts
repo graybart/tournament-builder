@@ -1,4 +1,4 @@
-import type { BracketSlot } from "@/engine/types";
+import type { BracketSlot, SlotSource } from "@/engine/types";
 
 /** Compact form-field encoding for a bracket line's source. */
 export function encodeSlot(s: BracketSlot): string {
@@ -29,5 +29,26 @@ export function decodeSlot(v: string): BracketSlot | null {
   if (kind === "seed" && x > 0) return { kind: "seed", seed: x };
   if (kind === "result" && x > 0 && (b === "winner" || b === "loser")) return { kind: "result", matchId: x, result: b };
   if (kind === "team" && x > 0) return { kind: "team", teamId: x };
+  return null;
+}
+
+/** Encoding for a match's ref (or any match-slot) source: "", "winner:ID", "loser:ID", "slot:<slot>". */
+export function encodeSource(s: SlotSource | null | undefined): string {
+  if (!s) return "";
+  if (s.kind === "winner" || s.kind === "loser") return `${s.kind}:${s.matchId}`;
+  if (s.kind === "slot") return `slot:${encodeSlot(s.slot)}`;
+  if (s.kind === "seed") return `line:${s.seed}`;
+  return "";
+}
+
+export function decodeSource(v: string): SlotSource | null {
+  if (v.startsWith("slot:")) {
+    const slot = decodeSlot(v.slice(5));
+    return slot ? { kind: "slot", slot } : null;
+  }
+  const [kind, a] = v.split(":");
+  const id = Number(a);
+  if ((kind === "winner" || kind === "loser") && id > 0) return { kind, matchId: id };
+  if (kind === "line" && id > 0) return { kind: "seed", seed: id };
   return null;
 }

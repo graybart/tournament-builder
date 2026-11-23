@@ -7,6 +7,9 @@
  *   pnpm db:seed --played 3               # rounds of pool play already final (default 3 of 6; 0 = none)
  *   pnpm db:seed --played all             # pool play finished; first bracket (or Swiss) round played
  *   pnpm db:seed --divisions              # two divisions: Men's (22 teams, Courts 1–6) and Women's (12 teams, Courts 7–9)
+ *   pnpm db:seed --format gt-classic      # GT Classic: Swiss 1–16 + pools 17–24 → play-in, Gold/Silver/Bronze
+ *   pnpm db:seed --format gt-classic --played 3   # steps played: 1 = Swiss R1 (default), 2 = R2, 3 = R3 + pools,
+ *                                                 # 4 = play-in, 5 = quarterfinals, 6 = semis, all = whole day
  *
  * Re-running replaces the demo tournament (matched by slug) and makes it the active one.
  * Later phases extend this script with schedules, scores, and brackets.
@@ -112,6 +115,88 @@ function nextSaturday(): string {
 }
 
 const date = nextSaturday();
+
+if (fmtArg === "gt-classic") {
+  await seedGtClassic();
+  await sql.end();
+  process.exit(0);
+}
+
+async function seedGtClassic() {
+  const GT = "gt-classic-demo";
+  const names = [
+    "GT A", "CCU", "Auburn A", "USC A", "GT Alumni 1", "GT Alumni 2", "GSU A", "Emory A",
+    "UGA A", "GCSU A", "KSU A", "Anderson", "GT B", "Mercer", "UNG", "JSU",
+    "GT C", "USC B", "Auburn B", "KSU B", "UGA B", "GSU B", "Emory B", "GCSU B",
+  ];
+  const steps = playedRaw === "all" ? 99 : playedArg >= 0 ? Number(playedRaw) : 1;
+  const { createGtClassic } = await import("../src/db/presets");
+  const { proposeDraw, publishDraw } = await import("../src/db/format");
+  const { playMatch } = await import("../src/db/simulate");
+  await db.transaction(async (tx) => {
+    const T = tx as unknown as Tx;
+    await tx.delete(tournaments).where(eq(tournaments.slug, GT));
+    await tx.update(tournaments).set({ isActive: false }).where(eq(tournaments.isActive, true));
+    const [t] = await tx
+      .insert(tournaments)
+      .values({ slug: GT, name: "GT Classic (demo)", venue: "CRC, Georgia Tech", startDate: date, endDate: date, isActive: true, settings: { ...DEFAULT_SETTINGS, defaultMatchMinutes: 45 }, revision: 1 })
+      .returning();
+    await tx.insert(courts).values(Array.from({ length: 6 }, (_, i) => ({ tournamentId: t!.id, name: `Court ${i + 1}`, sortOrder: i })));
+    const [div] = await tx.insert(divisions).values({ tournamentId: t!.id, name: "Open", code: "", sortOrder: 0, courtIds: [] }).returning();
+    await tx.insert(stages).values({
+      divisionId: div!.id,
+      type: "pool",
+      name: "Pool Play",
+      matchFormat: DEFAULT_POOL_FORMAT,
+      config: { roundRobin: "full", tiebreakers: defaultTiebreakers(DEFAULT_POOL_FORMAT) },
+    });
+    await tx.insert(teams).values(names.map((n, i) => ({ tournamentId: t!.id, divisionId: div!.id, name: n, club: n.replace(/ (A|B|C|\d)$/, ""), seed: i + 1 })));
+    const built = await createGtClassic(T, t!.id, { divisionId: div!.id });
+    const swissId = built.swissStageId;
+    const at = (hhmm: string) => zonedToUtc(`${date}T${hhmm}`, "America/New_York");
+    const all = async () => {
+      const ids = (await tx.select().from(stages).where(eq(stages.divisionId, div!.id))).map((s) => s.id);
+      const rows = await tx.select().from(schema.matches);
+      return rows.filter((m) => ids.includes(m.stageId));
+    };
+    const stageName = new Map((await tx.select().from(stages).where(eq(stages.divisionId, div!.id))).map((s) => [s.id, s.name]));
+    const playWhere = async (pick: (m: typeof schema.matches.$inferSelect) => boolean, when: string) => {
+      for (const m of (await all()).filter((x) => x.status !== "final" && x.teamAId && x.teamBId && pick(x))) await playMatch(T, t!.id, m.id, rand, 0.75, at(when));
+    };
+    const pool = (m: typeof schema.matches.$inferSelect, upTo: number) => m.poolId !== null && m.round <= upTo;
+    const done: string[] = [];
+    if (steps >= 1) {
+      await playWhere((m) => m.stageId === swissId && m.round === 1, "10:55");
+      await playWhere((m) => pool(m, 2), "10:40");
+      done.push("Swiss round 1");
+    }
+    if (steps >= 2) {
+      await proposeDraw(T, t!.id, swissId, { seed: 11 });
+      await publishDraw(T, t!.id, swissId);
+      await playWhere((m) => m.stageId === swissId && m.round === 2, "12:55");
+      await playWhere((m) => pool(m, 5), "12:55");
+      done.push("round 2");
+    }
+    if (steps >= 3) {
+      await proposeDraw(T, t!.id, swissId, { seed: 12 });
+      await publishDraw(T, t!.id, swissId);
+      await playWhere((m) => pool(m, 6), "13:40");
+      await playWhere((m) => m.stageId === swissId, "14:15");
+      done.push("round 3 and pools");
+    }
+    const named = (n: string) => (m: typeof schema.matches.$inferSelect) => stageName.get(m.stageId) === n;
+    if (steps >= 4) {
+      await playWhere(named("Silver Play-In"), "14:15");
+      done.push("play-in");
+    }
+    for (const [step, round, label, when] of [[5, 1, "quarterfinals", "16:15"], [6, 2, "semis", "17:15"], [7, 3, "finals", "18:15"]] as const) {
+      if (steps < step) break;
+      await playWhere((m) => ["Gold", "Silver", "Bronze"].includes(stageName.get(m.stageId)!) && m.round === round, when);
+      done.push(label);
+    }
+    console.log(`Seeded "GT Classic (demo)" on ${date}: ${built.stages.join(" → ")}. Played: ${done.join(", ") || "nothing"}.`);
+  });
+}
 
 await db.transaction(async (tx) => {
   await tx.delete(tournaments).where(eq(tournaments.slug, SLUG));

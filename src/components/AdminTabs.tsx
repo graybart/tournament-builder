@@ -12,6 +12,7 @@ export function AdminTabs({ tid }: { tid: number }) {
     { href: base, label: "Settings", icon: Settings },
     { href: `${base}/teams`, label: "Teams", icon: Users },
     { href: `${base}/pools`, label: "Pools", icon: LayoutGrid },
+    { href: `${base}/format`, label: "Format", icon: Workflow },
     { href: `${base}/schedule`, label: "Schedule", icon: CalendarClock },
     { href: `${base}/scores`, label: "Scores", icon: ClipboardPen },
     { href: `${base}/standings`, label: "Standings", icon: ListOrdered },

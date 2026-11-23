@@ -1,5 +1,6 @@
 "use client";
 
+import { describeFormat } from "@/lib/formats";
 import Link from "next/link";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { ArrowRight, CircleCheck, CircleX, Loader2, TriangleAlert } from "lucide-react";
@@ -148,7 +149,8 @@ export function ScoreForm({ tid, slug, courtId, match, format }: Props) {
           {match.work ? ` · Work: ${match.work}` : ""}
         </div>
         <div className="text-sm text-muted-foreground">
-          {format.mode === "fixed_sets" ? `${format.sets} sets` : `Best of ${format.sets}`} to {format.targets.join("/")}, win by {format.winBy}
+          {describeFormat(format)}, win by {format.winBy}
+          {format.startAt ? ` · enter totals (sets start at ${format.startAt}-${format.startAt})` : ""}
         </div>
       </Card>
 

@@ -40,7 +40,7 @@ export default async function ScoreMatchPage({ params }: { params: Promise<{ tid
         tid={t.id}
         slug={t.slug}
         courtId={m.courtId}
-        format={stage.matchFormat}
+        format={m.matchFormat ?? stage.matchFormat}
         match={{
           id: m.id,
           number: m.number,

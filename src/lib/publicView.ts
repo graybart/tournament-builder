@@ -113,7 +113,11 @@ export class View {
   }
 
   roundLabel(m: SnapMatch): string {
-    const total = Math.max(...this.snap.matches.filter((x) => x.stageId === m.stageId).map((x) => x.round));
+    const own = this.snap.matches.filter((x) => x.stageId === m.stageId);
+    const total = Math.max(...own.map((x) => x.round));
+    // A bracket cut short (e.g. a play-in that only plays its first round) has no final.
+    const full = Math.ceil(Math.log2(Math.max(2, own.filter((x) => x.round === 1).length * 2)));
+    if (full > total) return `Round ${m.round}`;
     return roundName(m.round, total, isThirdPlace(m, total));
   }
 
@@ -289,7 +293,13 @@ export class View {
     return [...byLevel.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([, list], i) => {
-        const kind = list.every((s) => s.type === "pool") ? "Pools" : list.every((s) => s.type === "swiss") ? "Swiss" : "Brackets";
+        const kind = list.every((s) => s.type === "pool")
+          ? "Pools"
+          : list.every((s) => s.type === "swiss")
+            ? "Swiss"
+            : list.every((s) => s.type !== "bracket")
+              ? "Pools & Swiss"
+              : "Brackets";
         const start = this.firstStart(this.snap.matches.filter((m) => list.some((s) => s.id === m.stageId)));
         const day = start && this.multiDay ? `, ${new Intl.DateTimeFormat("en-US", { timeZone: this.tz, weekday: "short" }).format(start)}` : "";
         return { index: i, label: `R${i + 1} ${kind}${day}`, stages: list };

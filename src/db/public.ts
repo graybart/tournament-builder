@@ -3,7 +3,7 @@ import { cache } from "react";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "./client";
 import { bracketSeeds, courtBoards, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
-import { swissStandings } from "./brackets";
+import { swissFinalOrder } from "./format";
 import { poolStandings } from "@/lib/poolStandings";
 import type { BracketStageConfig, SwissStageConfig } from "@/engine/types";
 import type { Snapshot } from "@/lib/snapshot";
@@ -81,7 +81,7 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
 
       const swiss: Snapshot["swiss"] = {};
       for (const s of stageRows.filter((x) => x.type === "swiss")) {
-        swiss[s.id] = await swissStandings(tx as unknown as Tx, t.id, s);
+        swiss[s.id] = (await swissFinalOrder(tx as unknown as Tx, t.id, s)).rows;
       }
 
       const seeds: Snapshot["seeds"] = {};

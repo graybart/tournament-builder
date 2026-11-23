@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { getBracketsView } from "@/db/queries";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -258,7 +260,7 @@ export default async function BracketsPage({ params, searchParams }: { params: P
                           </SubmitButton>
                           {s.source === "manual" && <Badge className="bg-link text-white">Hand-set</Badge>}
                         </form>
-                        {cfg.seeding === "fixed" && (
+                        {cfg.seeding === "fixed" && slotOptions(cfg).some((o) => o.value === (s.slot ? encodeSlot(s.slot) : "")) && (
                           <form action={setSlotForm} className="flex flex-wrap items-center gap-2 pl-10">
                             <input type="hidden" name="tid" value={t.id} />
                             <input type="hidden" name="stageId" value={b.stage.id} />
@@ -390,7 +392,7 @@ function SwissSection({
                 .map((m) => (
                   <li key={m.id} className="flex flex-wrap justify-between gap-2 px-3 py-2">
                     <a href={`/admin/t/${tid}/scores/${m.id}`} className="font-medium underline-offset-2 hover:underline">
-                      M{m.number}: {m.teamAId ? nameOf(m.teamAId) : "TBD"} vs {m.teamBId ? nameOf(m.teamBId) : "TBD"}
+                      {m.label ?? `M${m.number}`}: {m.teamAId ? nameOf(m.teamAId) : "TBD"} vs {m.teamBId ? nameOf(m.teamBId) : "TBD"}
                     </a>
                     <span className="text-muted-foreground">{m.status === "final" ? formatSets(m.sets) : `${courtName(m.courtId)} · ${formatTime(m.estStart, tz)}`}</span>
                   </li>
@@ -400,7 +402,12 @@ function SwissSection({
           </div>
         ))}
         <div className="flex flex-wrap items-center gap-3">
-          {roundsPlayed < cfg.rounds && (
+          {cfg.pairing === "draw" && (
+            <Button asChild variant="outline">
+              <Link href={`/admin/t/${tid}/format#stage-${data.stage.id}`}>Run the draw on the Format tab</Link>
+            </Button>
+          )}
+          {cfg.pairing !== "draw" && roundsPlayed < cfg.rounds && (
             <form action={swissRoundForm} className="flex flex-wrap items-center gap-3">
               <input type="hidden" name="tid" value={tid} />
               <input type="hidden" name="stageId" value={data.stage.id} />
@@ -421,7 +428,7 @@ function SwissSection({
               </SubmitButton>
             </form>
           )}
-          {roundsPlayed === 0 && (
+          {roundsPlayed === 0 && cfg.pairing !== "draw" && (
             <form action={reseedSwissForm}>
               <input type="hidden" name="tid" value={tid} />
               <input type="hidden" name="stageId" value={data.stage.id} />
