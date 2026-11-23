@@ -196,6 +196,10 @@ export const matches = pgTable(
     round: integer().notNull().default(1),
     /** Position within a bracket round (0-based). */
     bracketPos: integer(),
+    /** Own format when it differs from the stage's (e.g. Swiss round 3 is one set). */
+    matchFormat: jsonb().$type<MatchFormat>(),
+    /** Short display name, e.g. "1A", "PI2", "B3". */
+    label: text(),
     teamAId: integer().references(() => teams.id, { onDelete: "set null" }),
     teamBId: integer().references(() => teams.id, { onDelete: "set null" }),
     teamASource: jsonb().$type<SlotSource>(),

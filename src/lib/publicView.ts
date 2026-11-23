@@ -108,8 +108,8 @@ export class View {
     const s = this.stageById.get(m.stageId);
     if (!s) return "";
     if (m.poolId) return this.poolById.get(m.poolId)?.name ?? s.name;
-    if (s.type === "swiss") return `${s.name} · Round ${m.round}`;
-    return `${s.name} · ${this.roundLabel(m)}`;
+    if (s.type === "swiss") return `${s.name} · Round ${m.round}${m.tag ? ` · ${m.tag}` : ""}`;
+    return `${s.name} · ${this.roundLabel(m)}${m.tag ? ` · ${m.tag}` : ""}`;
   }
 
   roundLabel(m: SnapMatch): string {
@@ -142,7 +142,7 @@ export class View {
     if (!m.sets.length) return null;
     const s = this.stageById.get(m.stageId);
     if (!s) return null;
-    const r = matchResult(m.sets, s.format);
+    const r = matchResult(m.sets, m.fmt ?? s.format);
     const mine = m.a === teamId ? r.setsA : r.setsB;
     const theirs = m.a === teamId ? r.setsB : r.setsA;
     if (m.status !== "final") return `${mine}–${theirs}`;
@@ -356,7 +356,7 @@ export class View {
       if (m.status !== "final" || (m.a !== teamId && m.b !== teamId) || !m.sets.length) continue;
       const stage = this.stageById.get(m.stageId);
       if (!stage) continue;
-      const res = matchResult(m.sets, stage.format);
+      const res = matchResult(m.sets, m.fmt ?? stage.format);
       const isA = m.a === teamId;
       r.setsWon += isA ? res.setsA : res.setsB;
       r.setsLost += isA ? res.setsB : res.setsA;
@@ -442,7 +442,7 @@ export class View {
     const total = Math.max(...ms.map((m) => m.round));
     const out = new Map<number, number>();
     const winnerOf = (m: SnapMatch) => {
-      const r = matchResult(m.sets, s.format);
+      const r = matchResult(m.sets, m.fmt ?? s.format);
       return r.winner === "A" ? m.a : r.winner === "B" ? m.b : null;
     };
     const third = ms.find((m) => isThirdPlace(m, total));

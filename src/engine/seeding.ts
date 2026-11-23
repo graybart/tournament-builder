@@ -118,11 +118,29 @@ export interface SlotPool {
   size: number;
 }
 
-/** "1st Pool A", "Best 3rd #2", "5th Swiss". */
-export function slotLabel(slot: BracketSlot, poolName: (id: number) => string, rankLabel = "Swiss"): string {
-  if (slot.kind === "place") return `${ordinal(slot.place)} ${poolName(slot.poolId)}`;
-  if (slot.kind === "bestOf") return `Best ${ordinal(slot.place)} #${slot.rank}`;
-  return `${ordinal(slot.place)} ${rankLabel}`;
+/** Names used to describe slots that point at other stages, matches or teams. */
+export interface SlotNames {
+  stageName?: (id: number) => string;
+  matchLabel?: (id: number) => string;
+  teamName?: (id: number) => string;
+}
+
+/** "1st Pool A", "Best 3rd #2", "5th Swiss", "Seed 7", "Winner of M31". */
+export function slotLabel(slot: BracketSlot, poolName: (id: number) => string, rankLabel = "Swiss", names: SlotNames = {}): string {
+  switch (slot.kind) {
+    case "place":
+      return `${ordinal(slot.place)} ${poolName(slot.poolId)}`;
+    case "bestOf":
+      return `Best ${ordinal(slot.place)} #${slot.rank}`;
+    case "rank":
+      return `${ordinal(slot.place)} ${slot.stageId && names.stageName ? names.stageName(slot.stageId) : rankLabel}`;
+    case "seed":
+      return `Seed ${slot.seed}`;
+    case "result":
+      return `${slot.result === "winner" ? "Winner" : "Loser"} of ${names.matchLabel ? names.matchLabel(slot.matchId) : `match ${slot.matchId}`}`;
+    case "team":
+      return names.teamName ? names.teamName(slot.teamId) : "Team";
+  }
 }
 
 const poolOf = (s: BracketSlot) => (s.kind === "place" ? s.poolId : null);
@@ -218,6 +236,7 @@ export function resolveSlots(
       const hit = bestOf(slot.place)[slot.rank - 1];
       return { teamId: hit?.teamId ?? null, label, note: hit ? `${label}: ${hit.note}` : `${label} — not decided` };
     }
+    if (slot.kind !== "rank") return { teamId: null, label, note: `${label} — resolved elsewhere` };
     const row = ranking?.[slot.place - 1];
     return { teamId: row?.teamId ?? null, label, note: row ? `${label} (${describe(row)})` : `${label} — not decided` };
   });

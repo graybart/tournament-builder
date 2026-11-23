@@ -48,6 +48,7 @@ export async function stageGraphOf(tx: Tx, tournamentId: number) {
     rows.map((r) => ({
       id: r.id,
       sourceStageId: r.type === "pool" ? null : ((r.config as { sourceStageId?: number }).sourceStageId ?? null),
+      sources: r.type === "pool" ? [] : ((r.config as { dependsOn?: number[] | null }).dependsOn ?? []),
     })),
   );
 }

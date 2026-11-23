@@ -202,6 +202,8 @@ export interface StageDep {
   id: number;
   /** Stage this one is seeded from (bracket → pools or Swiss; Swiss → pools). Null for pool play. */
   sourceStageId: number | null;
+  /** Further stages it waits on. */
+  sources?: number[];
 }
 
 /**
@@ -214,10 +216,15 @@ export function stageGraph(stages: StageDep[]) {
   const level = new Map<number, number>();
   const ancestors = new Map<number, number[]>();
   const walk = (id: number, seen: Set<number>): number[] => {
-    const src = byId.get(id)?.sourceStageId;
-    if (src == null || seen.has(src) || !byId.has(src)) return [];
-    seen.add(src);
-    return [src, ...walk(src, seen)];
+    const s = byId.get(id);
+    const srcs = [...(s?.sourceStageId != null ? [s.sourceStageId] : []), ...(s?.sources ?? [])];
+    const out: number[] = [];
+    for (const src of srcs) {
+      if (seen.has(src) || !byId.has(src)) continue;
+      seen.add(src);
+      out.push(src, ...walk(src, seen));
+    }
+    return out;
   };
   for (const s of stages) {
     const a = walk(s.id, new Set([s.id]));

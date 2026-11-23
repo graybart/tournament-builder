@@ -49,7 +49,8 @@ const same = (x: SetScore[], y: SetScore[]) => JSON.stringify(x) === JSON.string
  */
 export async function saveScore(tx: Tx, tournamentId: number, input: SaveScoreInput) {
   const now = input.now ?? new Date();
-  const { m, format } = await loadMatch(tx, tournamentId, input.matchId);
+  const { m, format: stageFormat } = await loadMatch(tx, tournamentId, input.matchId);
+  const format = m.matchFormat ?? stageFormat;
 
   if (m.version !== input.expectedVersion) {
     const [last] = await tx

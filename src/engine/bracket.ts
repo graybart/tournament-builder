@@ -114,6 +114,16 @@ export interface BracketMatchState {
   sets: SetScore[];
   needsReview: boolean;
   overrides: { teams?: boolean; work?: boolean };
+  /** Own format when it differs from the stage's. */
+  matchFormat?: MatchFormat | null;
+}
+
+/** Extra context for resolving sources that reach outside the bracket. */
+export interface ResolveContext {
+  /** Matches from other stages that sources may point at (winner/loser of a play-in, refs…). */
+  others?: BracketMatchState[];
+  /** Team for a `slot` source (refs like "4th Pool X"). */
+  slotTeam?: (slot: import("./types").BracketSlot) => number | null;
 }
 
 export interface BracketUpdate {
@@ -127,9 +137,9 @@ export interface BracketUpdate {
 }
 
 /** Winner/loser of a match once it's final and decided; null otherwise. */
-export function outcome(m: Pick<BracketMatchState, "status" | "sets" | "teamAId" | "teamBId">, format: MatchFormat) {
+export function outcome(m: Pick<BracketMatchState, "status" | "sets" | "teamAId" | "teamBId" | "matchFormat">, format: MatchFormat) {
   if (m.status !== "final" || m.teamAId === null || m.teamBId === null) return null;
-  const r = matchResult(m.sets, format);
+  const r = matchResult(m.sets, m.matchFormat ?? format);
   if (!r.winner) return null;
   return r.winner === "A" ? { winner: m.teamAId, loser: m.teamBId } : { winner: m.teamBId, loser: m.teamAId };
 }
@@ -146,8 +156,10 @@ export function resolveBracket(
   matches: BracketMatchState[],
   seedTeam: Map<number, number | null>,
   format: MatchFormat,
+  ctx: ResolveContext = {},
 ): BracketUpdate[] {
   const byId = new Map(matches.map((m) => [m.id, m]));
+  const other = new Map((ctx.others ?? []).map((m) => [m.id, m]));
   // Process in dependency order so later rounds see earlier rounds' resolved teams.
   const resolved = new Map<number, { teamAId: number | null; teamBId: number | null }>();
   const visiting = new Set<number>();
@@ -169,7 +181,8 @@ export function resolveBracket(
   function from(src: SlotSource | null, current: number | null): number | null {
     if (!src || src.kind === "team" || src.kind === "poolPlace") return current;
     if (src.kind === "seed") return seedTeam.get(src.seed) ?? null;
-    const feeder = byId.get(src.matchId);
+    if (src.kind === "slot") return ctx.slotTeam ? ctx.slotTeam(src.slot) : current;
+    const feeder = byId.get(src.matchId) ?? other.get(src.matchId);
     if (!feeder) return null;
     // The feeder's *stored* result decides who advances, even if the feeder itself is flagged.
     const o = outcome(feeder, format);

@@ -18,6 +18,10 @@ export interface MatchFormat {
   /** Target points per set, e.g. [25, 25, 15]. Last value repeats if shorter than `sets`. */
   targets: number[];
   winBy: number;
+  /** Sets start at this score for both teams (e.g. 4 for "start at 4-4"). Scores are entered as totals. */
+  startAt?: number;
+  /** Hard cap: a set ends when a team reaches this, even by 1 (e.g. 29). */
+  cap?: number | null;
 }
 
 export const DEFAULT_POOL_FORMAT: MatchFormat = {
@@ -35,7 +39,8 @@ export const DEFAULT_BEST_OF_3: MatchFormat = {
 };
 
 export type TiebreakerKey =
-  | "matchWinPct" // matches won / matches played
+  | "matchWinPct" // matches won / matches played (splits count half)
+  | "matchWins" // raw matches won (splits count nothing)
   | "setsWon" // raw sets won (useful for fixed-set formats)
   | "setRatio" // sets won / sets lost
   | "setPct" // sets won / sets played
@@ -45,6 +50,7 @@ export type TiebreakerKey =
 
 export const TIEBREAKER_LABELS: Record<TiebreakerKey, string> = {
   matchWinPct: "Match win %",
+  matchWins: "Matches won",
   setsWon: "Sets won",
   setRatio: "Set ratio",
   setPct: "Set win %",
@@ -81,20 +87,87 @@ export const DEFAULT_SETTINGS: TournamentSettings = {
   staleAfterMinutes: 3,
 };
 
+/** When and where a round (or wave) is played. */
+export interface RoundSchedule {
+  /** Earliest start, local time "YYYY-MM-DDTHH:MM" (matches are pinned to not start before it). */
+  start?: string | null;
+  /** Courts to use, in order (match i goes on courtIds[i % n]). Empty = let the scheduler choose. */
+  courtIds?: number[];
+}
+
 export interface PoolStageConfig {
   roundRobin: "full" | "partial";
   /** For partial round robin: matches per team. */
   matchesPerTeam?: number;
   tiebreakers: TiebreakerKey[];
+  /** Only these division seeds play pool play (e.g. 17–24); default: every team. */
+  entrySeeds?: { from: number; to: number } | null;
+  /** Custom match order by pool position, with optional ref position: [a, b, ref]. */
+  order?: [number, number, number | null][] | null;
+  /** Minutes between matches on a pool's court; pins each match to start no earlier than that slot. */
+  slotMinutes?: number | null;
+  /** How same-place teams from different pools are compared ("best 1st", "best 2nd"…). */
+  crossPool?: TiebreakerKey[] | null;
+}
+
+/** Who refs the matches of a wave. */
+export type RefRule =
+  | { kind: "none" }
+  /** Team in that seed line / slot, one per match in order. */
+  | { kind: "slots"; slots: BracketSlot[] }
+  /** Winners/losers of another wave's matches, one per match in order (same court order). */
+  | { kind: "wave"; round: number; wave: number; result: "winner" | "loser" };
+
+export interface SwissWave {
+  label: string;
+  schedule?: RoundSchedule;
+  refs?: RefRule;
+}
+
+export interface SwissRoundConfig {
+  /** Match format for this round (default: the stage format). */
+  format?: MatchFormat | null;
+  /** Waves in play order. Round 1: pairs alternate between waves. Later rounds: one wave per record group, fewest wins first. */
+  waves?: SwissWave[];
+}
+
+/** A proposed (not yet published) draw for the next round. */
+export interface SwissDraw {
+  round: number;
+  groups: { wins: number; losses: number; teamIds: number[]; pairs: [number, number][]; rematches: number }[];
+  bye: number | null;
 }
 
 export interface SwissStageConfig {
   rounds: number;
   tiebreakers: TiebreakerKey[];
-  /** Stage whose results set the initial Swiss order (the pool stage). */
-  sourceStageId: number;
+  /** Stage whose results set the initial Swiss order (the pool stage). Not used with `entry`. */
+  sourceStageId?: number | null;
+  /** Swiss teams come straight from these lines (e.g. division seeds 1–16) instead of pool results. */
+  entry?: BracketSlot[] | null;
   /** Team that sat out each round (index = round - 1), for odd team counts. */
   byes?: (number | null)[];
+  /** standings: nearest-ranked unplayed opponent. draw: random within each W-L record group. */
+  pairing?: "standings" | "draw";
+  /** Round 1 pairing: standings (1v2…) or fold (1 vs n/2+1, 2 vs n/2+2…). */
+  round1?: "standings" | "fold";
+  /** Teams with this many losses stop playing Swiss (e.g. 2). */
+  eliminateAtLosses?: number | null;
+  /** Avoid rematches in draws (re-draw when possible). Default true. */
+  avoidRematches?: boolean;
+  roundConfigs?: SwissRoundConfig[];
+  /** How the final Swiss order is computed for later stages. */
+  ranking?: {
+    /** tiers: wins×10 (+1 for playing in the top group of the last round), then `tiebreakers`. */
+    mode: "standings" | "tiers";
+    tiebreakers?: TiebreakerKey[];
+    /** Swap seeds 3 and 4 if seed 1's last opponent landed at 4 (keeps them apart until the final). */
+    separateFinalOpponents?: boolean;
+  } | null;
+  /** Draw waiting to be published. */
+  pendingDraw?: SwissDraw | null;
+  /** Other stages this one waits on (for time estimates). */
+  dependsOn?: number[] | null;
 }
 
 export interface BracketStageConfig {
@@ -114,13 +187,29 @@ export interface BracketStageConfig {
    * across pools when standings are known. Older brackets without this field are "ranked".
    */
   seeding?: "fixed" | "ranked";
+  /** Only play the first N rounds (1 = a single round of matches, e.g. a play-in). */
+  roundsToPlay?: number | null;
+  /** Format per round (index 0 = first round); default: the stage format. */
+  roundFormats?: (MatchFormat | null)[] | null;
+  /** When/where each round is played (index 0 = first round). */
+  schedule?: (RoundSchedule | null)[] | null;
+  /**
+   * Re-arrange these lines' teams (fewest changes) so first-round opponents haven't met before
+   * ("previous": any earlier match; "pool": same pool).
+   */
+  rematchGuard?: { lines: number[]; scope: "previous" | "pool" } | null;
+  /** Other stages this one waits on besides `sourceStageId` (e.g. a play-in fed by Swiss and pools). */
+  dependsOn?: number[] | null;
 }
 
-/** What a fixed bracket line is tied to. */
+/** What a fixed bracket (or Swiss entry) line is tied to. */
 export type BracketSlot =
   | { kind: "place"; poolId: number; place: number } // e.g. 1st in Pool A
-  | { kind: "bestOf"; place: number; rank: number } // e.g. the 2nd-best 3rd-place team across pools
-  | { kind: "rank"; place: number }; // e.g. 5th in the Swiss standings
+  | { kind: "bestOf"; place: number; rank: number; stageId?: number } // e.g. the 2nd-best 3rd-place team across pools
+  | { kind: "rank"; place: number; stageId?: number } // e.g. 5th in the Swiss final order
+  | { kind: "seed"; seed: number } // the team with this division seed
+  | { kind: "result"; matchId: number; result: "winner" | "loser" } // winner/loser of a match (any stage)
+  | { kind: "team"; teamId: number }; // a specific team
 
 export type StageConfig = PoolStageConfig | SwissStageConfig | BracketStageConfig;
 
@@ -130,4 +219,5 @@ export type SlotSource =
   | { kind: "seed"; seed: number }
   | { kind: "winner"; matchId: number }
   | { kind: "loser"; matchId: number }
-  | { kind: "poolPlace"; poolId: number; place: number };
+  | { kind: "poolPlace"; poolId: number; place: number }
+  | { kind: "slot"; slot: BracketSlot }; // anything a bracket line can be (used for refs)

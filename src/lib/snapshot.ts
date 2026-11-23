@@ -4,7 +4,7 @@ import type { StandingRow } from "@/engine/standings";
 import type { BracketSlot, MatchFormat, SetScore, SlotSource } from "@/engine/types";
 
 /** Bump when the snapshot's shape changes, so CDN-cached copies of the old shape aren't reused. */
-export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_VERSION = 3;
 
 export interface SnapMatch {
   id: number;
@@ -32,6 +32,10 @@ export interface SnapMatch {
   review: boolean;
   /** Match-specific stream link (overrides the court's). */
   stream: string | null;
+  /** Own format when it differs from the stage's. */
+  fmt: MatchFormat | null;
+  /** Short name like "1A" or "PI2". */
+  tag: string | null;
 }
 
 export interface SnapStage {

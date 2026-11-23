@@ -8,6 +8,8 @@ export interface StandingsMatch {
   sets: SetScore[];
   /** Only final matches count. */
   status: "scheduled" | "live" | "final";
+  /** This match's own format when it differs from the stage's (e.g. a 1-set Swiss round). */
+  matchFormat?: MatchFormat | null;
 }
 
 export interface StandingRow {
@@ -40,6 +42,8 @@ function formatValue(key: TiebreakerKey, row: StandingRow): string {
   switch (key) {
     case "matchWinPct":
       return `${row.wins}-${row.losses}${row.splits ? `-${row.splits}` : ""}`;
+    case "matchWins":
+      return `${row.wins} win${row.wins === 1 ? "" : "s"}`;
     case "setsWon":
       return `${row.setsWon} sets`;
     case "setRatio":
@@ -56,7 +60,7 @@ function formatValue(key: TiebreakerKey, row: StandingRow): string {
 }
 
 function value(key: Exclude<TiebreakerKey, "headToHead">, r: StandingRow): number {
-  return r[key];
+  return key === "matchWins" ? r.wins : r[key];
 }
 
 /** Head-to-head between exactly two teams: returns the winner id, or null if it doesn't separate them. */
@@ -79,7 +83,7 @@ function headToHead(
     const ba = m.teamAId === y && m.teamBId === x;
     if (!ab && !ba) continue;
     n++;
-    const r = matchResult(m.sets, format);
+    const r = matchResult(m.sets, m.matchFormat ?? format);
     const [xSets, ySets, xPts, yPts] = ab ? [r.setsA, r.setsB, r.pointsA, r.pointsB] : [r.setsB, r.setsA, r.pointsB, r.pointsA];
     sx += xSets;
     sy += ySets;
@@ -142,7 +146,7 @@ export function computeStandings(
     (m) => m.status === "final" && m.teamAId !== null && m.teamBId !== null && rows.has(m.teamAId) && rows.has(m.teamBId),
   );
   for (const m of relevant) {
-    const r = matchResult(m.sets, format);
+    const r = matchResult(m.sets, m.matchFormat ?? format);
     const a = rows.get(m.teamAId!)!;
     const b = rows.get(m.teamBId!)!;
     a.played++;

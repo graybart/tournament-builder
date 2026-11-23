@@ -28,6 +28,8 @@ function match(o: Partial<SnapMatch> & { id: number }): SnapMatch {
     changedAt: null,
     review: false,
     stream: null,
+    fmt: null,
+    tag: null,
     ...o,
   };
 }

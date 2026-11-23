@@ -50,6 +50,13 @@
       "when": 1795401841846,
       "tag": "0006_court_boards",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795402479062,
+      "tag": "0007_match_format",
+      "breakpoints": true
     }
   ]
 }

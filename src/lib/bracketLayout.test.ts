@@ -5,7 +5,7 @@ import type { SnapMatch } from "./snapshot";
 const m = (id: number, round: number, a: SnapMatch["aSrc"], b: SnapMatch["bSrc"]): SnapMatch => ({
   id, number: id, stageId: 1, poolId: null, round, pos: id, a: null, b: null, work: null, aSrc: a, bSrc: b,
   courtId: null, queue: null, est: null, notBefore: null, start: null, end: null, status: "scheduled", sets: [],
-  changedAt: null, review: false, stream: null,
+  changedAt: null, review: false, stream: null, fmt: null, tag: null,
 });
 const seed = (s: number) => ({ kind: "seed" as const, seed: s });
 const win = (id: number) => ({ kind: "winner" as const, matchId: id });

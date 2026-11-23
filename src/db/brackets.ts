@@ -26,6 +26,7 @@ import {
   type SwissStageConfig,
 } from "@/engine/types";
 import { poolStandings } from "@/lib/poolStandings";
+import { bracketDeps, buildResolver, guardSeeds, swissFinalOrder, type Resolver } from "./format";
 
 type Stage = typeof stages.$inferSelect;
 
@@ -48,13 +49,13 @@ export async function stagesOf(tx: Tx, tournamentId: number): Promise<Stage[]> {
   return rows.map((r) => r.s);
 }
 
-async function stageIn(tx: Tx, tournamentId: number, stageId: number) {
+export async function stageIn(tx: Tx, tournamentId: number, stageId: number) {
   const s = (await stagesOf(tx, tournamentId)).find((x) => x.id === stageId);
   if (!s) throw new ScheduleError("Stage not found.");
   return s;
 }
 
-async function teamNames(tx: Tx, tournamentId: number) {
+export async function teamNames(tx: Tx, tournamentId: number) {
   const rows = await tx.select({ id: teams.id, name: teams.name }).from(teams).where(eq(teams.tournamentId, tournamentId));
   const m = new Map(rows.map((r) => [r.id, r.name]));
   return (id: number) => m.get(id) ?? "?";
@@ -63,7 +64,7 @@ async function teamNames(tx: Tx, tournamentId: number) {
 // ---------- standings of a source stage ----------
 
 /** Pool results for a pool stage (manual orders applied). */
-async function poolResults(tx: Tx, tournamentId: number, stage: Stage) {
+export async function poolResults(tx: Tx, tournamentId: number, stage: Stage) {
   const poolRows = await tx.select().from(pools).where(eq(pools.stageId, stage.id)).orderBy(asc(pools.sortOrder), asc(pools.id));
   const members = poolRows.length
     ? await tx.select().from(poolTeams).where(inArray(poolTeams.poolId, poolRows.map((p) => p.id))).orderBy(asc(poolTeams.position))
@@ -110,31 +111,28 @@ export async function computedSeeds(
   tx: Tx,
   tournamentId: number,
   bracket: Stage,
+  resolver?: Resolver,
 ): Promise<{ seeds: ComputedSeed[]; complete: boolean }> {
   const cfg = bracket.config as BracketStageConfig;
+  if (cfg.seeding === "fixed") {
+    const r = resolver ?? (await buildResolver(tx, tournamentId));
+    const rows = await tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, bracket.id)).orderBy(asc(bracketSeeds.seed));
+    const resolved = rows.map((row) =>
+      row.slot
+        ? { seed: row.seed, ...r.resolve(row.slot, { divisionId: bracket.divisionId, defaultStageId: cfg.sourceStageId }) }
+        : { seed: row.seed, teamId: null, label: row.label, note: "" },
+    );
+    return { seeds: await guardSeeds(tx, bracket, resolved, r), complete: r.complete(bracketDeps(cfg)) };
+  }
   const source = await stageIn(tx, tournamentId, cfg.sourceStageId);
-  const fixed = cfg.seeding === "fixed";
   if (source.type === "pool") {
     const pr = await poolResults(tx, tournamentId, source);
-    if (fixed) {
-      const rows = await tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, bracket.id)).orderBy(asc(bracketSeeds.seed));
-      const resolved = resolveSlots(rows.map((r) => r.slot!).filter(Boolean), pr.results);
-      return { seeds: rows.map((r, i) => ({ seed: r.seed, ...resolved[i]! })), complete: pr.complete };
-    }
     const [t] = await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId));
     const entry = t?.settings.advanceBestThirds ? cfg.entry : { from: cfg.entry.from, to: cfg.entry.to };
     return { seeds: seedFromPools(pr.results, entry), complete: pr.complete };
   }
-  const ranking = await swissStandings(tx, tournamentId, source);
-  const sm = await tx.select({ status: matches.status, round: matches.round }).from(matches).where(eq(matches.stageId, source.id));
-  const sc = source.config as SwissStageConfig;
-  const complete = sm.length > 0 && sm.every((m) => m.status === "final") && Math.max(...sm.map((m) => m.round)) >= sc.rounds;
-  if (fixed) {
-    const rows = await tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, bracket.id)).orderBy(asc(bracketSeeds.seed));
-    const resolved = resolveSlots(rows.map((r) => r.slot!).filter(Boolean), [], ranking, source.name);
-    return { seeds: rows.map((r, i) => ({ seed: r.seed, ...resolved[i]! })), complete };
-  }
-  return { seeds: seedFromRanking(ranking, cfg.entry, source.name), complete };
+  const order = await swissFinalOrder(tx, tournamentId, source);
+  return { seeds: seedFromRanking(order.rows, cfg.entry, source.name), complete: order.complete };
 }
 
 // ---------- court placement ----------
@@ -147,7 +145,7 @@ export async function computedSeeds(
  * placement. In the live queues each new match goes just before the first match that follows it
  * in the computed order, so organizers' hand moves elsewhere are left alone.
  */
-async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: number[]) {
+export async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: number[]) {
   if (!matchIds.length) return;
   const [t] = await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId));
   const courtRows = await tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
@@ -236,7 +234,7 @@ async function placeOnCourts(tx: Tx, tournamentId: number, matchIds: number[]) {
   await recomputeEstimates(tx, tournamentId);
 }
 
-async function nextMatchNumber(tx: Tx, tournamentId: number) {
+export async function nextMatchNumber(tx: Tx, tournamentId: number) {
   const ids = (await stagesOf(tx, tournamentId)).map((s) => s.id);
   const [r] = ids.length ? await tx.select({ n: max(matches.number) }).from(matches).where(inArray(matches.stageId, ids)) : [{ n: 0 }];
   return (r?.n ?? 0) + 1;
@@ -347,8 +345,8 @@ async function bracketStarted(tx: Tx, stageId: number) {
  * - fixed: each auto line gets whoever is in its slot right now.
  * - ranked: lines are filled in ranking order, skipping manually placed teams.
  */
-async function writeAutoSeeds(tx: Tx, tournamentId: number, bracket: Stage, resetManual: boolean) {
-  const { seeds } = await computedSeeds(tx, tournamentId, bracket);
+async function writeAutoSeeds(tx: Tx, tournamentId: number, bracket: Stage, resetManual: boolean, resolver?: Resolver) {
+  const { seeds } = await computedSeeds(tx, tournamentId, bracket, resolver);
   const rows = await tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, bracket.id)).orderBy(asc(bracketSeeds.seed));
   const manualTeams = new Map(
     (resetManual ? [] : rows.filter((r) => r.source === "manual" && r.teamId)).map((r) => [r.teamId!, r.seed] as const),
@@ -422,34 +420,43 @@ export async function setSlot(tx: Tx, tournamentId: number, stageId: number, see
  * - Teams flow from seeds and results into later rounds; played matches that no longer match are flagged.
  */
 export async function propagateBrackets(tx: Tx, tournamentId: number) {
-  const brackets = (await stagesOf(tx, tournamentId)).filter((s) => s.type === "bracket");
-  for (const b of brackets) {
-    if (!(await bracketStarted(tx, b.id))) await writeAutoSeeds(tx, tournamentId, b, false);
-    const seeds = await tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, b.id));
-    const seedTeam = new Map(seeds.map((s) => [s.seed, s.teamId]));
+  const later = (await stagesOf(tx, tournamentId)).filter((s) => s.type !== "pool");
+  if (!later.length) return;
+  // One resolver per pass: standings and final results don't change while teams flow forward.
+  const r = await buildResolver(tx, tournamentId);
+  for (const b of later) {
+    if (b.type === "bracket" && !(await bracketStarted(tx, b.id))) await writeAutoSeeds(tx, tournamentId, b, false, r);
     const ms = await tx.select().from(matches).where(eq(matches.stageId, b.id));
-    const updates = resolveBracket(
-      ms.map((m) => ({
-        id: m.id,
-        aSource: m.teamASource,
-        bSource: m.teamBSource,
-        workSource: m.workSource,
-        teamAId: m.teamAId,
-        teamBId: m.teamBId,
-        workTeamId: m.workTeamId,
-        status: m.status,
-        sets: m.sets,
-        needsReview: m.needsReview,
-        overrides: m.overrides,
-      })),
-      seedTeam,
-      b.matchFormat,
-    );
+    if (b.type === "swiss" && !ms.some((m) => m.workSource)) continue;
+    const seeds = b.type === "bracket" ? await tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, b.id)) : [];
+    const seedTeam = new Map(seeds.map((s) => [s.seed, s.teamId]));
+    const formatOf = new Map(r.stages.map((s) => [s.id, s.matchFormat]));
+    const state = (m: typeof matches.$inferSelect) => ({
+      id: m.id,
+      aSource: m.teamASource,
+      bSource: m.teamBSource,
+      workSource: m.workSource,
+      teamAId: m.teamAId,
+      teamBId: m.teamBId,
+      workTeamId: m.workTeamId,
+      status: m.status,
+      sets: m.sets,
+      needsReview: m.needsReview,
+      overrides: m.overrides,
+      matchFormat: m.matchFormat ?? formatOf.get(m.stageId) ?? null,
+    });
+    const defaultStageId = (b.config as BracketStageConfig).sourceStageId ?? null;
+    const updates = resolveBracket(ms.map(state), seedTeam, b.matchFormat, {
+      others: r.matches.filter((m) => m.stageId !== b.id).map(state),
+      slotTeam: (slot) => r.resolve(slot, { divisionId: b.divisionId, defaultStageId }).teamId,
+    });
     for (const u of updates) {
-      await tx
-        .update(matches)
-        .set({ teamAId: u.teamAId, teamBId: u.teamBId, workTeamId: u.workTeamId, needsReview: u.needsReview, reviewReason: u.reviewReason })
-        .where(eq(matches.id, u.id));
+      // Swiss teams are set by the draw; only their refs follow sources.
+      const set =
+        b.type === "swiss"
+          ? { workTeamId: u.workTeamId }
+          : { teamAId: u.teamAId, teamBId: u.teamBId, workTeamId: u.workTeamId, needsReview: u.needsReview, reviewReason: u.reviewReason };
+      await tx.update(matches).set(set).where(eq(matches.id, u.id));
     }
   }
 }
@@ -603,7 +610,9 @@ export async function reseedSwiss(tx: Tx, tournamentId: number, stageId: number)
   const s = await stageIn(tx, tournamentId, stageId);
   const [c] = await tx.select({ n: sql<number>`count(*)::int` }).from(matches).where(eq(matches.stageId, s.id));
   if ((c?.n ?? 0) > 0) throw new ScheduleError("Swiss rounds already exist.");
-  const pool = await stageIn(tx, tournamentId, (s.config as SwissStageConfig).sourceStageId);
+  const srcId = (s.config as SwissStageConfig).sourceStageId;
+  if (!srcId) throw new ScheduleError("This Swiss stage takes its entry from seed lines, not pool standings.");
+  const pool = await stageIn(tx, tournamentId, srcId);
   const pr = await poolResults(tx, tournamentId, pool);
   const seeds = seedFromPools(pr.results, { from: 1, to: Math.max(0, ...pr.sizes) });
   await tx.delete(bracketSeeds).where(eq(bracketSeeds.stageId, s.id));
@@ -628,6 +637,7 @@ export async function generateSwissRound(tx: Tx, tournamentId: number, stageId: 
   }
   // Pool play must be done for round 1.
   if (lastRound === 0) {
+    if (!cfg.sourceStageId) throw new ScheduleError("This Swiss stage uses the draw workflow.");
     const pool = await stageIn(tx, tournamentId, cfg.sourceStageId);
     const pr = await poolResults(tx, tournamentId, pool);
     if (!pr.complete && !force) throw new ScheduleError("Pool play isn't finished. Finish it first (or force it).");

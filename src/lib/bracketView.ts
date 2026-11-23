@@ -51,6 +51,8 @@ interface Row {
   scoreChangedAt: Date | null;
   needsReview: boolean;
   reviewReason: string | null;
+  matchFormat?: MatchFormat | null;
+  label?: string | null;
 }
 
 export function buildBracketRounds(
@@ -76,7 +78,7 @@ export function buildBracketRounds(
   const side = (r: Row, which: "A" | "B"): BVSide => {
     const teamId = which === "A" ? r.teamAId : r.teamBId;
     const src = which === "A" ? r.teamASource : r.teamBSource;
-    const res = r.sets.length ? matchResult(r.sets, format) : null;
+    const res = r.sets.length ? matchResult(r.sets, r.matchFormat ?? format) : null;
     const o = outcome(r, format);
     let name: string;
     let placeholder = false;

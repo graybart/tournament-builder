@@ -72,7 +72,14 @@ export function validateSets(
     const target = setTarget(format, i);
     const hi = Math.max(s.a, s.b);
     const lo = Math.min(s.a, s.b);
-    if (hi < target) warnings.push(`Set ${n} ended ${hi}–${lo}, below ${target}.`);
+    const start = format.startAt ?? 0;
+    const cap = format.cap ?? null;
+    if (start > 0 && lo < start) {
+      warnings.push(`Set ${n} (${hi}–${lo}): sets start at ${start}-${start}, so neither score should be below ${start}. Enter totals including the start.`);
+    } else if (cap && hi > cap) warnings.push(`Set ${n} (${hi}–${lo}) went past the cap of ${cap}.`);
+    else if (cap && hi === cap && hi > target) {
+      // Reaching the cap ends the set even by one point.
+    } else if (hi < target) warnings.push(`Set ${n} ended ${hi}–${lo}, below ${target}.`);
     else if (hi - lo < format.winBy) warnings.push(`Set ${n} (${hi}–${lo}) wasn't won by ${format.winBy}.`);
     else if (hi > target && hi - lo !== format.winBy) {
       warnings.push(`Set ${n} went past ${target} (${hi}–${lo}) but the margin isn't exactly ${format.winBy}.`);
