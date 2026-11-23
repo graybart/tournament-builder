@@ -2,10 +2,14 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { ArrowUpRight, ChevronDown, Search } from "lucide-react";
 import type { View } from "@/lib/publicView";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
 import { useLive } from "./LiveProvider";
 import { Empty, Segmented, hrefs } from "./bits";
-import { ChevronDown, ChevronRight, SearchIcon } from "./icons";
 import { FollowStar, NextLines, TeamChips, TeamSections } from "./TeamParts";
 
 interface Club {
@@ -15,11 +19,28 @@ interface Club {
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N} ]/gu, "");
 
+export function SearchBox({ value, onChange, placeholder, label }: { value: string; onChange: (v: string) => void; placeholder: string; label: string }) {
+  return (
+    <div className="relative">
+      <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Input
+        type="search"
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete="off"
+        className="rounded-full pl-10"
+      />
+    </div>
+  );
+}
+
 /** Clubs (expandable) → teams (expandable inline), with search — like Otto's Teams tab. */
 export function TeamsView() {
   const { view, snap } = useLive();
   const [q, setQ] = useState("");
-  const [div, setDiv] = useState<number | 0>(0);
+  const [div, setDiv] = useState<number>(0);
   const [openClubs, setOpenClubs] = useState<Set<string>>(new Set());
 
   const clubs = useMemo(() => {
@@ -46,18 +67,7 @@ export function TeamsView() {
   return (
     <div className="flex flex-col gap-3">
       <h1 className="sr-only">Teams</h1>
-      <label className="relative block">
-        <span className="sr-only">Search teams or clubs</span>
-        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-navy/45" />
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Team or club name"
-          className="rounded-full border-navy/20 pl-10 shadow-sm"
-          autoComplete="off"
-        />
-      </label>
+      <SearchBox value={q} onChange={setQ} placeholder="Team or club name" label="Search teams or clubs" />
       {view.multi && (
         <Segmented
           label="Division"
@@ -83,39 +93,46 @@ export function TeamsView() {
         <ul className="flex flex-col gap-2">
           {filtered.map((c) => {
             const open = !!query || openClubs.has(c.name);
+            const divs = view.multi ? [...new Set(c.teamIds.map((id) => view.divisionCode(view.teamById.get(id)?.divisionId)))] : [];
             return (
-              <li key={c.name} className="overflow-hidden rounded-xl border border-navy/12 bg-white shadow-sm">
-                <div className="flex items-center gap-1 pl-1 pr-3">
-                  <FollowStar teamIds={c.teamIds} label={c.name} />
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() =>
-                      setOpenClubs((s) => {
-                        const n = new Set(s);
-                        if (n.has(c.name)) n.delete(c.name);
-                        else n.add(c.name);
-                        return n;
-                      })
-                    }
-                    className="flex min-h-14 min-w-0 flex-1 items-center gap-2 text-left"
-                  >
-                    <span className="min-w-0 flex-1 truncate font-bold">{c.name}</span>
-                    <span className="shrink-0 text-sm text-navy/65">
-                      {c.teamIds.length} team{c.teamIds.length === 1 ? "" : "s"}
-                    </span>
-                    {open ? <ChevronDown className="size-5 text-navy/50" /> : <ChevronRight className="size-5 text-navy/50" />}
-                  </button>
-                </div>
-                {open && (
-                  <ul className="flex flex-col gap-2 border-t border-navy/10 bg-diploma/60 p-2">
-                    {c.teamIds.map((id) => (
-                      <li key={id}>
-                        <TeamCard view={view} teamId={id} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
+              <li key={c.name}>
+                <Collapsible
+                  open={open}
+                  onOpenChange={(o) =>
+                    setOpenClubs((s) => {
+                      const n = new Set(s);
+                      if (o) n.add(c.name);
+                      else n.delete(c.name);
+                      return n;
+                    })
+                  }
+                  className="overflow-hidden rounded-xl border bg-card shadow-xs"
+                >
+                  <div className="flex items-center gap-1 pr-3 pl-1">
+                    <FollowStar teamIds={c.teamIds} label={c.name} />
+                    <CollapsibleTrigger className="group flex min-h-14 min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                      <span className="min-w-0 flex-1 truncate font-bold">{c.name}</span>
+                      {divs.map((d) => (
+                        <Badge key={d} variant="secondary">
+                          {d}
+                        </Badge>
+                      ))}
+                      <span className="shrink-0 text-sm text-muted-foreground">
+                        {c.teamIds.length} team{c.teamIds.length === 1 ? "" : "s"}
+                      </span>
+                      <ChevronDown className="size-5 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+                    </CollapsibleTrigger>
+                  </div>
+                  <CollapsibleContent>
+                    <ul className="flex flex-col gap-2 border-t bg-muted/50 p-2">
+                      {c.teamIds.map((id) => (
+                        <li key={id}>
+                          <TeamCard view={view} teamId={id} />
+                        </li>
+                      ))}
+                    </ul>
+                  </CollapsibleContent>
+                </Collapsible>
               </li>
             );
           })}
@@ -131,26 +148,26 @@ export function TeamCard({ view, teamId, defaultOpen = false }: { view: View; te
   const t = view.teamById.get(teamId);
   if (!t) return null;
   return (
-    <article className="rounded-lg border border-navy/12 bg-white shadow-sm">
-      <div className={"flex items-start gap-1 rounded-t-lg bg-white py-1 pl-1 pr-2 " + (open ? "sticky top-14 z-20 border-b border-navy/10" : "")}>
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border bg-card text-card-foreground shadow-xs">
+      <div className={cn("flex items-start gap-1 rounded-t-xl bg-card py-1 pr-2 pl-1", open && "sticky top-14 z-20 border-b")}>
         <FollowStar teamIds={[teamId]} label={t.name} size="sm" />
-        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-12 min-w-0 flex-1 flex-col gap-1 py-1.5 text-left">
+        <CollapsibleTrigger className="group flex min-h-12 min-w-0 flex-1 flex-col gap-1 py-1.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <span className="flex w-full items-center gap-2">
             <span className="min-w-0 flex-1 truncate font-bold">{t.name}</span>
-            {open ? <ChevronDown className="size-5 text-navy/50" /> : <ChevronRight className="size-5 text-navy/50" />}
+            <ChevronDown className="size-5 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
           </span>
           <TeamChips view={view} teamId={teamId} />
           {!open && <NextLines view={view} teamId={teamId} />}
-        </button>
+        </CollapsibleTrigger>
       </div>
-      {open && (
+      <CollapsibleContent>
         <div className="flex flex-col gap-3 p-3">
           <TeamSections view={view} teamId={teamId} />
-          <Link prefetch={false} href={hrefs.team(view, teamId)} className="self-start text-sm font-semibold text-darkgold underline">
-            Open team page
+          <Link prefetch={false} href={hrefs.team(view, teamId)} className="inline-flex items-center gap-1 self-start text-sm font-semibold text-link hover:underline">
+            Open team page <ArrowUpRight className="size-4" />
           </Link>
         </div>
-      )}
-    </article>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

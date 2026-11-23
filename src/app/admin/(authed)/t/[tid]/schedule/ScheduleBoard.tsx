@@ -1,6 +1,28 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { CircleX, Hand, Info, Pencil, Pin, RotateCcw, TriangleAlert, Undo2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { moveMatchAction, resetScheduleAction, undoAction, updateMatchAction, type ActionResult } from "./actions";
 
 export interface BoardMatch {
@@ -39,10 +61,9 @@ interface Props {
 export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
-  const [filter, setFilter] = useState<number | "all" | "moved">("all");
+  const [filter, setFilter] = useState<string>("all");
   const movedCount = matches.filter((m) => m.movedByHand).length;
   const [editing, setEditing] = useState<BoardMatch | null>(null);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const columns = useMemo(() => {
@@ -58,7 +79,8 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Prop
   const handle = (p: Promise<ActionResult>) =>
     startTransition(async () => {
       const res = await p;
-      setMessage(res.ok ? (res.message ? { ok: true, text: res.message } : null) : { ok: false, text: res.message });
+      if (!res.ok) toast.error(res.message);
+      else if (res.message) toast.success(res.message);
     });
 
   const place = (courtId: number | null, beforeId: number | null) => {
@@ -77,96 +99,81 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Prop
   }, []);
 
   const zone = (courtId: number | null, beforeId: number | null, label: string) =>
-    active === null ? null : (
-      <DropZone key={`z-${courtId}-${beforeId}`} label={label} onPlace={() => place(courtId, beforeId)} />
-    );
+    active === null ? null : <DropZone key={`z-${courtId}-${beforeId}`} label={label} onPlace={() => place(courtId, beforeId)} />;
 
   return (
     <div className="flex flex-col gap-4">
-      <div role="group" aria-label="Highlight pool" className="flex flex-wrap gap-2">
-        {[
-          { id: "all" as const, name: "All" },
-          ...pools,
-          ...(movedCount ? [{ id: "moved" as const, name: `Moved by hand (${movedCount})` }] : []),
-        ].map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            aria-pressed={filter === p.id}
-            onClick={() => setFilter(p.id)}
-            className={"btn-sm btn " + (filter === p.id ? "bg-navy text-white" : "border-2 border-navy/30 bg-white text-navy")}
-          >
+      <ToggleGroup type="single" variant="outline" size="sm" value={filter} onValueChange={(v) => v && setFilter(v)} aria-label="Highlight pool" className="flex-wrap gap-2 shadow-none">
+        {[{ id: "all", name: "All" }, ...pools.map((p) => ({ id: String(p.id), name: p.name })), ...(movedCount ? [{ id: "moved", name: `Moved by hand (${movedCount})` }] : [])].map((p) => (
+          <ToggleGroupItem key={p.id} value={p.id} className="flex-none rounded-md! border! px-3">
             {p.name}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
 
-      <p className="hint">
-        Tap a match, then tap “Place here” where it should go. On a computer you can also drag. Times are estimates from each
-        court’s queue.
-      </p>
+      <p className="text-sm text-muted-foreground">Tap a match, then tap “Place here” where it should go. On a computer you can also drag. Times are estimates from each court’s queue.</p>
 
       {(undo || movedCount > 0) && (
-        <div className="flex flex-col gap-2 rounded-md border-2 border-bright-blue/40 bg-bright-blue/5 p-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm">
-            {movedCount > 0 ? (
-              <>
-                <strong>
-                  {movedCount} match{movedCount === 1 ? "" : "es"} moved by hand
-                </strong>{" "}
-                (marked ✋). Times and conflicts reflect your changes.
-              </>
-            ) : (
-              "Schedule matches the computed order."
-            )}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {undo && (
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                disabled={pending}
-                title={`${undo.actor}, ${undo.ago}`}
-                onClick={() => handle(undoAction(tid))}
-              >
-                ↶ Undo: {undo.label}
-              </button>
-            )}
-            {movedCount > 0 && (
-              <button
-                type="button"
-                className="btn-danger btn-sm"
-                disabled={pending}
-                onClick={() => {
-                  if (window.confirm(`Put all ${movedCount} hand-moved matches back where the scheduler placed them? (You can undo this.)`)) {
-                    handle(resetScheduleAction(tid));
-                  }
-                }}
-              >
-                Reset to computed schedule
-              </button>
-            )}
-          </div>
-        </div>
+        <Alert>
+          <Info />
+          <AlertDescription className="flex flex-col gap-2 text-foreground sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              {movedCount > 0 ? (
+                <>
+                  <strong>
+                    {movedCount} match{movedCount === 1 ? "" : "es"} moved by hand
+                  </strong>{" "}
+                  (marked with a hand). Times and conflicts reflect your changes.
+                </>
+              ) : (
+                "Schedule matches the computed order."
+              )}
+            </span>
+            <span className="flex flex-wrap gap-2">
+              {undo && (
+                <Button variant="outline" size="sm" disabled={pending} title={`${undo.actor}, ${undo.ago}`} onClick={() => handle(undoAction(tid))}>
+                  <Undo2 /> Undo: {undo.label}
+                </Button>
+              )}
+              {movedCount > 0 && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button variant="outline-destructive" size="sm" disabled={pending}>
+                      <RotateCcw /> Reset to computed
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Reset the schedule?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Put all {movedCount} hand-moved matches back where the scheduler placed them. You can undo this.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction variant="destructive" onClick={() => handle(resetScheduleAction(tid))}>
+                        Reset schedule
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+            </span>
+          </AlertDescription>
+        </Alert>
       )}
 
-      {message && (
-        <p role={message.ok ? "status" : "alert"} className={"rounded-md border-2 px-3 py-2 font-medium " + (message.ok ? "border-lawn text-lawn" : "border-azalea text-azalea")}>
-          {message.text}
-        </p>
-      )}
-
-      <div className={"-mx-4 overflow-x-auto px-4 pb-24 " + (pending ? "opacity-60" : "")} aria-busy={pending}>
+      <div className={cn("-mx-4 overflow-x-auto px-4 pb-24", pending && "opacity-60")} aria-busy={pending}>
         <div className="flex gap-3">
           {columns.map((col) => (
             <section key={col.id ?? "none"} className="flex w-64 shrink-0 flex-col gap-2" aria-label={col.name}>
-              <h3 className="sticky top-0 rounded-md bg-navy px-3 py-2 font-semibold text-white">
-                {col.name} <span className="font-normal text-white/70">· {col.items.length}</span>
+              <h3 className="sticky top-0 flex items-center justify-between rounded-lg bg-primary px-3 py-2 font-semibold text-primary-foreground">
+                {col.name} <span className="text-sm font-normal opacity-70">{col.items.length}</span>
               </h3>
               {col.items.map((m, i) => {
                 const prevId = col.items[i - 1]?.id;
                 const isActive = m.id === active;
-                const dim = filter === "moved" ? !m.movedByHand : filter !== "all" && m.poolId !== filter;
+                const dim = filter === "moved" ? !m.movedByHand : filter !== "all" && String(m.poolId) !== filter;
                 return (
                   <div key={m.id} className="flex flex-col gap-2">
                     {!isActive && prevId !== active && zone(col.id, m.id, "Place here")}
@@ -184,110 +191,91 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo }: Prop
                         e.preventDefault();
                         if (dragging !== null && dragging !== m.id) place(col.id, m.id);
                       }}
-                      className={
-                        "rounded-md border-2 bg-white p-3 shadow-sm transition " +
-                        (isActive
-                          ? "border-bright-blue ring-4 ring-bright-blue/30"
+                      className={cn(
+                        "rounded-xl border-2 bg-card p-3 shadow-xs transition",
+                        isActive
+                          ? "border-ring ring-4 ring-ring/25"
                           : m.severity === "error"
-                            ? "border-azalea"
+                            ? "border-destructive"
                             : m.severity === "warning"
-                              ? "border-buzz"
+                              ? "border-warning"
                               : m.movedByHand
-                                ? "border-dashed border-bright-blue"
-                                : "border-navy/15") +
-                        (dim ? " opacity-40" : "")
-                      }
+                                ? "border-dashed border-link"
+                                : "border-border",
+                        dim && "opacity-40",
+                      )}
                     >
-                      <button
-                        type="button"
-                        className="flex w-full flex-col items-start gap-1 text-left"
-                        aria-pressed={isActive}
-                        onClick={() => setSelected(isActive ? null : m.id)}
-                      >
-                        <span className="flex w-full items-baseline justify-between gap-2 text-sm">
+                      <button type="button" className="flex w-full flex-col items-start gap-1 text-left" aria-pressed={isActive} onClick={() => setSelected(isActive ? null : m.id)}>
+                        <span className="flex w-full items-center justify-between gap-2 text-sm">
                           <span className="font-bold">M{m.number}</span>
-                          <span
-                            className={
-                              "truncate rounded px-1.5 " +
-                              (m.stageType === "bracket"
-                                ? "bg-lightgold font-semibold text-navy"
-                                : m.stageType === "swiss"
-                                  ? "bg-campanile/15 font-semibold text-navy"
-                                  : "text-navy/70")
-                            }
-                          >
+                          <Badge variant={m.stageType === "bracket" ? "gold" : m.stageType === "swiss" ? "secondary" : "outline"} className="max-w-28 truncate">
                             {m.label}
-                          </span>
-                          <span className="font-semibold">
-                            {m.pinned ? "📌 " : ""}
+                          </Badge>
+                          <span className="flex items-center gap-1 font-semibold">
+                            {m.pinned && <Pin className="size-3.5" aria-label="Pinned start time" />}
                             {m.time}
                           </span>
                         </span>
-                        <span className="font-semibold leading-snug">
-                          {m.teamA} <span className="font-normal text-navy/60">vs</span> {m.teamB}
+                        <span className="leading-snug font-semibold">
+                          {m.teamA} <span className="font-normal text-muted-foreground">vs</span> {m.teamB}
                         </span>
-                        <span className="text-sm text-navy/70">Work: {m.work ?? "—"}</span>
-                        {m.movedByHand && (
-                          <span className="rounded bg-bright-blue px-2 text-xs font-bold text-white">✋ Moved by hand</span>
-                        )}
-                        {m.status !== "scheduled" && (
-                          <span className={"rounded px-2 text-xs font-bold uppercase text-white " + (m.status === "live" ? "bg-azalea" : "bg-lawn")}>
-                            {m.status}
-                          </span>
-                        )}
+                        <span className="text-sm text-muted-foreground">Work: {m.work ?? "—"}</span>
+                        <span className="flex flex-wrap gap-1">
+                          {m.movedByHand && (
+                            <Badge className="bg-link text-white">
+                              <Hand /> Moved by hand
+                            </Badge>
+                          )}
+                          {m.status !== "scheduled" && <Badge variant={m.status === "live" ? "live" : "success"}>{m.status.toUpperCase()}</Badge>}
+                        </span>
                         {m.problems.map((p) => (
-                          <span key={p} className={"text-sm font-medium " + (m.severity === "error" ? "text-azalea" : "text-darkgold")}>
-                            ⚠ {p}
+                          <span key={p} className={cn("flex items-start gap-1 text-sm font-medium", m.severity === "error" ? "text-destructive" : "text-gold-ink")}>
+                            {m.severity === "error" ? <CircleX className="mt-0.5 size-3.5 shrink-0" /> : <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />}
+                            {p}
                           </span>
                         ))}
                       </button>
-                      <button type="button" className="btn-secondary btn-sm mt-2 w-full" onClick={() => setEditing(m)}>
-                        Edit M{m.number}
-                      </button>
+                      <Button type="button" variant="outline" size="sm" className="mt-2 w-full" onClick={() => setEditing(m)}>
+                        <Pencil /> Edit M{m.number}
+                      </Button>
                     </article>
                   </div>
                 );
               })}
-              {col.items[col.items.length - 1]?.id !== active && (
-                zone(col.id, null, col.items.length ? "Place at end" : "Place here")
-              )}
+              {col.items[col.items.length - 1]?.id !== active && zone(col.id, null, col.items.length ? "Place at end" : "Place here")}
             </section>
           ))}
         </div>
       </div>
 
       {selected !== null && activeMatch && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t-4 border-bright-blue bg-white px-4 py-3 shadow-2xl" role="status">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t-4 border-ring bg-popover px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl" role="status">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold">
-              Moving M{activeMatch.number}: tap “Place here”.
-            </span>
+            <span className="font-semibold">Moving M{activeMatch.number}: tap “Place here”.</span>
             <div className="flex gap-2">
-              <button type="button" className="btn-secondary btn-sm" onClick={() => setEditing(activeMatch)}>
+              <Button variant="outline" size="sm" onClick={() => setEditing(activeMatch)}>
                 Edit
-              </button>
-              <button type="button" className="btn-primary btn-sm" onClick={() => setSelected(null)}>
+              </Button>
+              <Button size="sm" onClick={() => setSelected(null)}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         </div>
       )}
 
-      {editing && (
-        <EditDialog
-          match={editing}
-          teams={teams}
-          courts={courts}
-          onClose={() => setEditing(null)}
-          onSave={(edit, courtId) => {
-            const m = editing;
-            setEditing(null);
-            setSelected(null);
-            handle(updateMatchAction(tid, m.id, edit, courtId !== m.courtId ? courtId : undefined));
-          }}
-        />
-      )}
+      <EditDialog
+        match={editing}
+        teams={teams}
+        courts={courts}
+        onClose={() => setEditing(null)}
+        onSave={(edit, courtId) => {
+          const m = editing!;
+          setEditing(null);
+          setSelected(null);
+          handle(updateMatchAction(tid, m.id, edit, courtId !== m.courtId ? courtId : undefined));
+        }}
+      />
     </div>
   );
 }
@@ -309,10 +297,10 @@ function DropZone({ label, onPlace }: { label: string; onPlace: () => void }) {
         setOver(false);
         onPlace();
       }}
-      className={
-        "min-h-12 w-full rounded-md border-2 border-dashed text-sm font-semibold " +
-        (over ? "border-bright-blue bg-bright-blue/10 text-bright-blue" : "border-navy/30 text-navy/70")
-      }
+      className={cn(
+        "min-h-12 w-full rounded-xl border-2 border-dashed text-sm font-semibold transition-colors",
+        over ? "border-ring bg-ring/10 text-link" : "border-input text-muted-foreground hover:border-ring hover:text-foreground",
+      )}
     >
       {label}
     </button>
@@ -326,97 +314,87 @@ function EditDialog({
   onClose,
   onSave,
 }: {
-  match: BoardMatch;
+  match: BoardMatch | null;
   teams: { id: number; name: string }[];
   courts: { id: number; name: string }[];
   onClose: () => void;
-  onSave: (
-    edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null },
-    courtId: number | null,
-  ) => void;
+  onSave: (edit: { teamAId: number | null; teamBId: number | null; workTeamId: number | null; notBefore: string | null }, courtId: number | null) => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
   const num = (v: FormDataEntryValue | null) => (v && v !== "" ? Number(v) : null);
-
   return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      className="m-auto w-[min(100vw-2rem,28rem)] rounded-lg p-0 backdrop:bg-navy/60"
-      aria-labelledby="edit-title"
-    >
-      <form
-        className="flex flex-col gap-4 p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          onSave(
-            {
-              teamAId: num(fd.get("teamA")),
-              teamBId: num(fd.get("teamB")),
-              workTeamId: num(fd.get("work")),
-              notBefore: (fd.get("notBefore") as string) || null,
-            },
-            num(fd.get("court")),
-          );
-        }}
-      >
-        <h2 id="edit-title" className="text-lg font-bold">
-          Edit M{match.number} <span className="font-normal text-navy/70">· {match.label}</span>
-        </h2>
-        {(["teamA", "teamB"] as const).map((k, i) => (
-          <div className="field" key={k}>
-            <label htmlFor={`edit-${k}`}>Team {i === 0 ? "A" : "B"}</label>
-            <select id={`edit-${k}`} name={k} defaultValue={(i === 0 ? match.teamAId : match.teamBId) ?? ""}>
-              <option value="">TBD</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ))}
-        <div className="field">
-          <label htmlFor="edit-work">Work team</label>
-          <select id="edit-work" name="work" defaultValue={match.workTeamId ?? ""}>
-            <option value="">None</option>
-            {teams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
+    <Dialog open={!!match} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        {match && (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              onSave(
+                {
+                  teamAId: num(fd.get("teamA")),
+                  teamBId: num(fd.get("teamB")),
+                  workTeamId: num(fd.get("work")),
+                  notBefore: (fd.get("notBefore") as string) || null,
+                },
+                num(fd.get("court")),
+              );
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Edit M{match.number}</DialogTitle>
+              <DialogDescription>{match.label}</DialogDescription>
+            </DialogHeader>
+            {(["teamA", "teamB"] as const).map((k, i) => (
+              <Field key={k} className="gap-1.5">
+                <FieldLabel htmlFor={`edit-${k}`}>Team {i === 0 ? "A" : "B"}</FieldLabel>
+                <NativeSelect id={`edit-${k}`} name={k} defaultValue={(i === 0 ? match.teamAId : match.teamBId) ?? ""}>
+                  <NativeSelectOption value="">TBD</NativeSelectOption>
+                  {teams.map((t) => (
+                    <NativeSelectOption key={t.id} value={t.id}>
+                      {t.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
             ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="edit-court">Court</label>
-          <select id="edit-court" name="court" defaultValue={match.courtId ?? ""}>
-            {courts.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-            <option value="">No court</option>
-          </select>
-          <span className="hint">Changing court puts the match at the end of that court’s queue.</span>
-        </div>
-        <div className="field">
-          <label htmlFor="edit-notBefore">Don’t start before (optional)</label>
-          <input id="edit-notBefore" name="notBefore" type="datetime-local" defaultValue={match.notBeforeInput ?? ""} />
-          <span className="hint">Pins the earliest start; later matches on the court shift with it. Clear it to unpin.</span>
-        </div>
-        <div className="flex gap-2">
-          <button type="submit" className="btn-primary flex-1">
-            Save
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => ref.current?.close()}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
+            <Field className="gap-1.5">
+              <FieldLabel htmlFor="edit-work">Work team</FieldLabel>
+              <NativeSelect id="edit-work" name="work" defaultValue={match.workTeamId ?? ""}>
+                <NativeSelectOption value="">None</NativeSelectOption>
+                {teams.map((t) => (
+                  <NativeSelectOption key={t.id} value={t.id}>
+                    {t.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field className="gap-1.5">
+              <FieldLabel htmlFor="edit-court">Court</FieldLabel>
+              <NativeSelect id="edit-court" name="court" defaultValue={match.courtId ?? ""}>
+                {courts.map((c) => (
+                  <NativeSelectOption key={c.id} value={c.id}>
+                    {c.name}
+                  </NativeSelectOption>
+                ))}
+                <NativeSelectOption value="">No court</NativeSelectOption>
+              </NativeSelect>
+              <FieldDescription>Changing court puts the match at the end of that court’s queue.</FieldDescription>
+            </Field>
+            <Field className="gap-1.5">
+              <FieldLabel htmlFor="edit-notBefore">Don’t start before (optional)</FieldLabel>
+              <Input id="edit-notBefore" name="notBefore" type="datetime-local" defaultValue={match.notBeforeInput ?? ""} />
+              <FieldDescription>Pins the earliest start; later matches on the court shift with it. Clear it to unpin.</FieldDescription>
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

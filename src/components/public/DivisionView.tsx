@@ -3,14 +3,24 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, Layers, MapPin } from "lucide-react";
 import { ordinal } from "@/engine/seeding";
 import type { SnapStage } from "@/lib/snapshot";
 import type { View } from "@/lib/publicView";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLive } from "./LiveProvider";
-import { Chip, Empty, Segmented, hrefs, pointPct, recordText, shortCourt } from "./bits";
-import { ChevronRight, ClockIcon, LayersIcon, SearchIcon } from "./icons";
+import { Empty, Segmented, TeamLink, hrefs, pointPct, recordText, shortCourt } from "./bits";
 import { StandingsMini } from "./StandingsMini";
-import { TeamCard } from "./TeamsView";
+import { SearchBox, TeamCard } from "./TeamsView";
+
+const courtRange = (names: string[]) =>
+  names.length > 3 ? `${shortCourt(names[0]!)}–${shortCourt(names.at(-1)!).replace("Ct ", "")}` : names.map(shortCourt).join(", ");
 
 /** List of divisions (multi-division events). */
 export function DivisionsList() {
@@ -18,7 +28,7 @@ export function DivisionsList() {
   if (!snap.divisions.length) return <Empty>No divisions yet.</Empty>;
   return (
     <div className="flex flex-col gap-3">
-      <h1 className="text-xl font-bold">Divisions</h1>
+      <h1 className="text-xl font-bold tracking-tight">Divisions</h1>
       <ul className="flex flex-col gap-2">
         {snap.divisions.map((d) => {
           const teams = view.teamsOfDivision(d.id).length;
@@ -28,19 +38,18 @@ export function DivisionsList() {
               <Link
                 prefetch={false}
                 href={hrefs.division(view, d.id)}
-                className="flex min-h-16 items-center gap-3 rounded-xl border border-navy/12 bg-white px-4 py-3 shadow-sm hover:border-navy/40"
+                className="flex min-h-16 items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-xs transition-colors hover:bg-accent"
               >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-navy text-sm font-black text-white">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-black text-primary-foreground">
                   {(d.code || d.name).slice(0, 3)}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold">{d.name}</span>
-                  <span className="block text-sm text-navy/70">
-                    {teams} teams
-                    {courts.length ? ` · ${courts.length > 3 ? `${shortCourt(courts[0]!.name)}–${shortCourt(courts.at(-1)!.name).replace("Ct ", "")}` : courts.map((c) => shortCourt(c.name)).join(", ")}` : ""}
+                  <span className="block text-sm text-muted-foreground">
+                    {teams} teams{courts.length ? ` · ${courtRange(courts.map((c) => c.name))}` : ""}
                   </span>
                 </span>
-                <ChevronRight className="size-5 text-navy/50" />
+                <ChevronRight className="size-5 text-muted-foreground" />
               </Link>
             </li>
           );
@@ -74,132 +83,166 @@ export function DivisionView({ divisionId, initialTab, initialRound }: { divisio
 
   if (!d) return <Empty>Division not found.</Empty>;
   const current = rounds[round];
-  // Standings start open when there are only a few cards; otherwise start collapsed.
+  // Standings start open when there are only a few cards; otherwise collapsed.
   const cardCount = current ? current.stages.reduce((n, s) => n + (s.type === "pool" ? view.poolsOfStage(s.id).length : 1), 0) : 0;
   const isExpanded = expanded ?? cardCount <= 4;
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <LayersIcon className="size-5 text-navy/60" />
+        <Layers className="size-5 shrink-0 text-muted-foreground" aria-hidden />
         {view.multi ? (
-          <label className="min-w-0 flex-1">
-            <span className="sr-only">Division</span>
-            <select
+          <>
+            <h1 className="sr-only">{d.name}</h1>
+            <NativeSelect
+              aria-label="Division"
               value={d.id}
               onChange={(e) => router.push(hrefs.division(view, Number(e.target.value)))}
-              className="min-h-11 border-navy/20 text-lg font-bold"
+              className="text-lg font-bold"
             >
               {snap.divisions.map((x) => (
-                <option key={x.id} value={x.id}>
+                <NativeSelectOption key={x.id} value={x.id}>
                   {x.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </>
         ) : (
-          <h1 className="flex-1 text-xl font-bold">Schedule</h1>
+          <h1 className="flex-1 text-xl font-bold tracking-tight">Schedule</h1>
         )}
       </div>
-      {view.multi && <h1 className="sr-only">{d.name}</h1>}
-      <Segmented
-        label="Division views"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "schedule", label: "Pool / Bracket" },
-          { value: "teams", label: "Teams" },
-          { value: "standings", label: "Standings" },
-        ]}
-      />
 
-      {tab === "schedule" &&
-        (!rounds.length ? (
-          <Empty>The schedule hasn’t been posted yet.</Empty>
-        ) : (
-          <>
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <Segmented size="sm" label="Rounds" value={round} onChange={setRound} options={rounds.map((r) => ({ value: r.index, label: r.label }))} />
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+        <TabsList aria-label="Division views">
+          <TabsTrigger value="schedule">Pool / Bracket</TabsTrigger>
+          <TabsTrigger value="teams">Teams</TabsTrigger>
+          <TabsTrigger value="standings">Standings</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="schedule" className="flex flex-col gap-3">
+          {!rounds.length ? (
+            <Empty>The schedule hasn’t been posted yet.</Empty>
+          ) : (
+            <>
+              <div className="flex items-center gap-2">
+                <Segmented className="min-w-0 flex-1" size="sm" label="Rounds" value={round} onChange={setRound} options={rounds.map((r) => ({ value: r.index, label: r.label }))} />
+                <Button variant="ghost" size="sm" onClick={() => setExpanded(!isExpanded)} className="shrink-0">
+                  {isExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
+                  {isExpanded ? "Collapse" : "Expand"}
+                </Button>
               </div>
-              <button type="button" onClick={() => setExpanded(!isExpanded)} className="shrink-0 text-sm font-semibold text-darkgold underline">
-                {isExpanded ? "Collapse all" : "Expand all"}
-              </button>
-            </div>
-            {current && (
-              <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {current.stages.flatMap((s) =>
-                  s.type === "pool"
-                    ? view.poolsOfStage(s.id).map((p) => (
-                        <li key={`p${p.id}`}>
-                          <PoolCard key={`${p.id}-${isExpanded}`} view={view} poolId={p.id} expanded={isExpanded} />
-                        </li>
-                      ))
-                    : [
-                        <li key={`s${s.id}`}>
-                          <StageCard key={`${s.id}-${isExpanded}`} view={view} stage={s} expanded={isExpanded} />
-                        </li>,
-                      ],
-                )}
-              </ul>
-            )}
-          </>
-        ))}
-
-      {tab === "teams" && <DivisionTeams view={view} divisionId={d.id} />}
-      {tab === "standings" && <DivisionStandings view={view} divisionId={d.id} />}
+              {current && (
+                <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {current.stages.flatMap((s) =>
+                    s.type === "pool"
+                      ? view.poolsOfStage(s.id).map((p) => (
+                          <li key={`p${p.id}`}>
+                            <PoolCard key={`${p.id}-${isExpanded}`} view={view} poolId={p.id} expanded={isExpanded} />
+                          </li>
+                        ))
+                      : [
+                          <li key={`s${s.id}`}>
+                            <StageCard key={`${s.id}-${isExpanded}`} view={view} stage={s} expanded={isExpanded} />
+                          </li>,
+                        ],
+                  )}
+                </ul>
+              )}
+            </>
+          )}
+        </TabsContent>
+        <TabsContent value="teams">
+          <DivisionTeams view={view} divisionId={d.id} />
+        </TabsContent>
+        <TabsContent value="standings">
+          <DivisionStandings view={view} divisionId={d.id} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
 
-function CardShell({ href, title, sub, children }: { href: string; title: string; sub: React.ReactNode; children?: React.ReactNode }) {
+function StageMeta({ start, format, courts, extra }: { start: string; format: string; courts: string[]; extra: React.ReactNode }) {
   return (
-    <article className="rounded-xl border border-navy/12 bg-white shadow-sm">
-      <Link prefetch={false} href={href} className="flex items-start gap-2 rounded-t-xl px-4 pt-3 pb-2 hover:bg-navy/[0.03]">
+    <span className="mt-1 flex flex-col gap-0.5 text-sm text-muted-foreground">
+      <span className="flex items-center gap-1.5">
+        <Clock className="size-3.5" /> {start} · {format}
+      </span>
+      <span className="flex flex-wrap items-center gap-1.5">
+        {courts.length > 0 && (
+          <>
+            <MapPin className="size-3.5" /> {courtRange(courts)} ·{" "}
+          </>
+        )}
+        {extra}
+      </span>
+    </span>
+  );
+}
+
+function CardShell({
+  href,
+  title,
+  meta,
+  open,
+  onOpenChange,
+  toggleLabel,
+  children,
+}: {
+  href: string;
+  title: string;
+  meta: React.ReactNode;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  toggleLabel: [string, string];
+  children: React.ReactNode;
+}) {
+  return (
+    <Card className="gap-0 py-0">
+      <Link prefetch={false} href={href} className="flex items-start gap-2 rounded-t-xl px-4 pt-3 pb-2.5 transition-colors hover:bg-accent/60">
         <span className="min-w-0 flex-1">
-          <span className="block text-lg font-bold leading-tight">{title}</span>
-          <span className="mt-1 flex flex-col gap-0.5 text-sm text-navy/75">{sub}</span>
+          <span className="block text-lg leading-tight font-bold">{title}</span>
+          {meta}
         </span>
-        <ChevronRight className="mt-1 size-5 text-navy/50" />
+        <ChevronRight className="mt-1 size-5 text-muted-foreground" />
       </Link>
-      {children}
-    </article>
+      <Collapsible open={open} onOpenChange={onOpenChange} className="border-t px-4">
+        <CollapsibleTrigger className="group flex min-h-10 items-center gap-1 text-sm font-semibold text-link">
+          {open ? toggleLabel[1] : toggleLabel[0]}
+          <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pb-3">{children}</CollapsibleContent>
+      </Collapsible>
+    </Card>
   );
 }
 
 function PoolCard({ view, poolId, expanded }: { view: View; poolId: number; expanded: boolean }) {
-  const [show, setShow] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(expanded);
   const p = view.poolById.get(poolId)!;
   const ms = view.poolMatches(poolId);
-  const courts = view.courtsOf(ms);
   const start = view.firstStart(ms);
-  const open = show ?? expanded;
   return (
     <CardShell
       href={hrefs.pool(view, p.id)}
       title={p.name}
-      sub={
-        <>
-          <span className="flex items-center gap-1.5">
-            <ClockIcon className="size-4" /> {start ? `Starts ${view.when(start)}` : "Not scheduled yet"} · {view.formatText(p.stageId)}
-          </span>
-          <span>
-            {courts.length ? `${courts.map((c) => shortCourt(c.name)).join(", ")} · ` : ""}
-            {p.teamIds.length} teams · {p.completed}/{p.total} played
-          </span>
-        </>
+      open={open}
+      onOpenChange={setOpen}
+      toggleLabel={["Show standings", "Hide standings"]}
+      meta={
+        <StageMeta
+          start={start ? `Starts ${view.when(start)}` : "Not scheduled yet"}
+          format={view.formatText(p.stageId)}
+          courts={view.courtsOf(ms).map((c) => c.name)}
+          extra={
+            <>
+              {p.teamIds.length} teams · {p.completed}/{p.total} played
+            </>
+          }
+        />
       }
     >
-      <div className="border-t border-navy/10 px-4 py-1">
-        <button type="button" aria-expanded={open} onClick={() => setShow(!open)} className="min-h-10 text-sm font-semibold text-darkgold">
-          {open ? "Hide standings" : "Show standings"}
-        </button>
-        {open && (
-          <div className="pb-2">
-            <StandingsMini view={view} rows={p.standings} caption={`${p.name} standings`} showSplits={view.stageById.get(p.stageId)?.format.mode === "fixed_sets"} />
-          </div>
-        )}
-      </div>
+      <StandingsMini view={view} rows={p.standings} caption={`${p.name} standings`} showSplits={view.stageById.get(p.stageId)?.format.mode === "fixed_sets"} />
     </CardShell>
   );
 }
@@ -207,61 +250,55 @@ function PoolCard({ view, poolId, expanded }: { view: View; poolId: number; expa
 const BRACKET_STATUS = { projected: "Projected", set: "Seeds set", underway: "In progress", done: "Complete" } as const;
 
 function StageCard({ view, stage, expanded }: { view: View; stage: SnapStage; expanded: boolean }) {
-  const [show, setShow] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(expanded);
   const ms = view.stageMatches(stage.id);
-  const courts = view.courtsOf(ms);
   const start = view.firstStart(ms);
-  const open = show ?? expanded;
   const seeds = view.snap.seeds[stage.id] ?? [];
   const count = stage.type === "swiss" ? (view.snap.swiss[stage.id]?.length ?? 0) : seeds.length;
   const status = stage.type === "bracket" ? view.bracketStatus(stage.id) : null;
+  const swiss = stage.type === "swiss";
   return (
     <CardShell
       href={hrefs.stage(view, stage.id)}
       title={stage.name}
-      sub={
-        <>
-          <span className="flex items-center gap-1.5">
-            <ClockIcon className="size-4" /> {start ? `Starts ${view.when(start)}` : "Time TBD"} · {view.formatText(stage.id)}
-          </span>
-          <span className="flex flex-wrap items-center gap-1.5">
-            {courts.length ? `${courts.map((c) => shortCourt(c.name)).join(", ")} · ` : ""}
-            {count} teams
-            {stage.type === "swiss" && ` · ${stage.rounds} rounds`}
-            {status && <Chip tone={status === "projected" ? "warn" : status === "done" ? "final" : "plain"}>{BRACKET_STATUS[status]}</Chip>}
-          </span>
-        </>
+      open={open}
+      onOpenChange={setOpen}
+      toggleLabel={swiss ? ["Show standings", "Hide standings"] : ["Show teams", "Hide teams"]}
+      meta={
+        <StageMeta
+          start={start ? `Starts ${view.when(start)}` : "Time TBD"}
+          format={view.formatText(stage.id)}
+          courts={view.courtsOf(ms).map((c) => c.name)}
+          extra={
+            <>
+              {count} teams{swiss && ` · ${stage.rounds} rounds`}
+              {status && <Badge variant={status === "projected" ? "warning" : status === "done" ? "success" : "secondary"}>{BRACKET_STATUS[status]}</Badge>}
+            </>
+          }
+        />
       }
     >
-      <div className="border-t border-navy/10 px-4 py-1">
-        <button type="button" aria-expanded={open} onClick={() => setShow(!open)} className="min-h-10 text-sm font-semibold text-darkgold">
-          {open ? (stage.type === "swiss" ? "Hide standings" : "Hide teams") : stage.type === "swiss" ? "Show standings" : "Show teams"}
-        </button>
-        {open &&
-          (stage.type === "swiss" ? (
-            <div className="pb-2">
-              <StandingsMini view={view} rows={view.snap.swiss[stage.id] ?? []} caption={`${stage.name} standings`} showSplits={stage.format.mode === "fixed_sets"} />
-            </div>
-          ) : (
-            <ol className="pb-2 text-sm">
-              {seeds.map((s) => (
-                <li key={s.seed} className="flex gap-2 border-b border-navy/8 py-1.5 last:border-0">
-                  <span className="w-6 shrink-0 text-right font-bold tabular-nums text-navy/60">{s.seed}</span>
-                  <span className="w-24 shrink-0 truncate text-navy/70">{s.label}</span>
-                  <span className="min-w-0 flex-1 truncate font-semibold">
-                    {s.teamId ? (
-                      <Link prefetch={false} href={hrefs.team(view, s.teamId)} className="underline-offset-2 hover:underline">
-                        {view.teamName(s.teamId)}
-                      </Link>
-                    ) : (
-                      <span className="font-normal italic text-navy/55">Pending</span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ol>
+      {swiss ? (
+        <StandingsMini view={view} rows={view.snap.swiss[stage.id] ?? []} caption={`${stage.name} standings`} showSplits={stage.format.mode === "fixed_sets"} />
+      ) : (
+        <ol className="divide-y text-sm">
+          {seeds.map((s) => (
+            <li key={s.seed} className="flex gap-2 py-1.5">
+              <span className="w-6 shrink-0 text-right font-bold text-muted-foreground tabular-nums">{s.seed}</span>
+              <span className="w-24 shrink-0 truncate text-muted-foreground">{s.label}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold">
+                {s.teamId ? (
+                  <TeamLink view={view} id={s.teamId}>
+                    {view.teamName(s.teamId)}
+                  </TeamLink>
+                ) : (
+                  <span className="font-normal text-muted-foreground italic">Pending</span>
+                )}
+              </span>
+            </li>
           ))}
-      </div>
+        </ol>
+      )}
     </CardShell>
   );
 }
@@ -274,11 +311,7 @@ function DivisionTeams({ view, divisionId }: { view: View; divisionId: number })
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <div className="flex flex-col gap-2">
-      <label className="relative block">
-        <span className="sr-only">Search teams</span>
-        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-navy/45" />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Team or club name" className="rounded-full border-navy/20 pl-10" />
-      </label>
+      <SearchBox value={q} onChange={setQ} placeholder="Team or club name" label="Search teams" />
       {!teams.length && <Empty>No teams match.</Empty>}
       <ul className="flex flex-col gap-2">
         {teams.map((t) => (
@@ -296,49 +329,49 @@ function DivisionStandings({ view, divisionId }: { view: View; divisionId: numbe
   const anyFinal = rows.some((r) => r.finish !== null);
   if (!rows.length) return <Empty>No teams yet.</Empty>;
   return (
-    <div className="rounded-xl border border-navy/12 bg-white p-3 shadow-sm">
-      <table className="w-full border-collapse text-sm">
-        <caption className="sr-only">Division standings</caption>
-        <thead>
-          <tr className="border-b border-navy/15 text-left text-xs uppercase tracking-wide text-navy/60">
-            <th scope="col" className="w-12 py-1.5 font-semibold" title="Final standing">
+    <Card className="gap-2 px-4">
+      <Table className="table-fixed">
+        <TableCaption className="sr-only">Division standings</TableCaption>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-12 pl-0" title="Final standing">
               F.S.
-            </th>
-            <th scope="col" className="py-1.5 font-semibold">
-              Team
-            </th>
-            <th scope="col" className="px-1 py-1.5 text-center font-semibold">
-              Match
-            </th>
-            <th scope="col" className="px-1 py-1.5 text-center font-semibold">
-              Set
-            </th>
-            <th scope="col" className="py-1.5 pl-1 text-right font-semibold">
-              Pt %
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            </TableHead>
+            <TableHead>Team</TableHead>
+            <TableHead className="w-17 text-center">Match</TableHead>
+            <TableHead className="w-12 text-center">Set</TableHead>
+            <TableHead className="w-15 pr-0 text-right">Pt %</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((r) => (
-            <tr key={r.teamId} className="border-b border-navy/8 last:border-0">
-              <td className="py-2 pr-2 font-bold tabular-nums">{r.finish ? ordinal(r.finish) : <span className="font-normal text-navy/40" title="Pending">–</span>}</td>
-              <th scope="row" className="py-2 pr-1 text-left leading-tight font-semibold break-words">
-                <Link prefetch={false} href={hrefs.team(view, r.teamId)} className="underline-offset-2 hover:underline">
+            <TableRow key={r.teamId}>
+              <TableCell className="pl-0 font-bold tabular-nums">
+                {r.finish ? (
+                  <span className={r.finish <= 3 ? "text-gold-ink" : ""}>{ordinal(r.finish)}</span>
+                ) : (
+                  <span className="font-normal text-muted-foreground/60" title="Pending">
+                    –
+                  </span>
+                )}
+              </TableCell>
+              <TableCell className="leading-tight font-semibold break-words whitespace-normal">
+                <TeamLink view={view} id={r.teamId}>
                   {view.teamName(r.teamId)}
-                </Link>
-              </th>
-              <td className="px-1 py-2 text-center tabular-nums">{recordText(r.record)}</td>
-              <td className="px-1 py-2 text-center tabular-nums">
+                </TeamLink>
+              </TableCell>
+              <TableCell className="text-center tabular-nums">{recordText(r.record)}</TableCell>
+              <TableCell className="text-center tabular-nums">
                 {r.record.setsWon}-{r.record.setsLost}
-              </td>
-              <td className="py-2 pl-1 text-right tabular-nums">{pointPct(r.record)}</td>
-            </tr>
+              </TableCell>
+              <TableCell className="pr-0 text-right tabular-nums">{pointPct(r.record)}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-      <p className="mt-2 text-xs text-navy/65">
+        </TableBody>
+      </Table>
+      <p className="text-xs text-muted-foreground">
         Records count every finished match. F.S. = final standing; {anyFinal ? "it fills in as each bracket finishes." : "it appears when the brackets finish."}
       </p>
-    </div>
+    </Card>
   );
 }

@@ -2,6 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Search } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 export interface ListMatch {
   id: number;
@@ -58,25 +65,25 @@ export function ScoresList({ tid, courts, matches }: { tid: number; courts: { id
     <li>
       <Link
         href={`/admin/t/${tid}/scores/${m.id}`}
-        className={
-          "flex min-h-16 flex-col gap-1 rounded-md border-2 bg-white px-3 py-2 " +
-          (m.status === "live" ? "border-azalea" : m.needsReview ? "border-buzz" : "border-navy/15")
-        }
+        className={cn(
+          "flex min-h-16 flex-col gap-1 rounded-xl border-2 bg-card px-3 py-2.5 shadow-xs transition-colors hover:bg-accent/50",
+          m.status === "live" ? "border-live" : m.needsReview ? "border-warning" : "border-border",
+        )}
       >
         <span className="flex items-baseline justify-between gap-2 text-sm">
           <span className="font-bold">M{m.number}</span>
-          <span className="truncate text-navy/70">
+          <span className="truncate text-muted-foreground">
             {m.court} · {m.label}
           </span>
           <span className="font-semibold">{m.time}</span>
         </span>
-        <span className="font-semibold leading-snug">
-          {m.teamA} <span className="font-normal text-navy/60">vs</span> {m.teamB}
+        <span className="leading-snug font-semibold">
+          {m.teamA} <span className="font-normal text-muted-foreground">vs</span> {m.teamB}
         </span>
         <span className="flex items-center gap-2 text-sm">
-          {m.status === "live" && <span className="rounded bg-azalea px-2 text-xs font-bold uppercase text-white">Live</span>}
-          {m.status === "final" && <span className="rounded bg-lawn px-2 text-xs font-bold uppercase text-white">Final</span>}
-          {m.needsReview && <span className="rounded bg-buzz px-2 text-xs font-bold uppercase text-navy">Check</span>}
+          {m.status === "live" && <Badge variant="live">LIVE</Badge>}
+          {m.status === "final" && <Badge variant="success">FINAL</Badge>}
+          {m.needsReview && <Badge variant="warning">CHECK</Badge>}
           <span className="tabular-nums">{m.score}</span>
         </span>
       </Link>
@@ -85,37 +92,56 @@ export function ScoresList({ tid, courts, matches }: { tid: number; courts: { id
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="field">
-        <label htmlFor="search">Find a match</label>
-        <input id="search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Team name or match number" />
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Input id="search" type="search" aria-label="Find a match" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Team name or match number" className="rounded-full pl-10" />
       </div>
-      <div role="group" aria-label="Court" className="flex flex-wrap gap-2">
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        aria-label="Court"
+        value={String(court)}
+        onValueChange={(v) => v && pickCourt(v === "all" ? "all" : Number(v))}
+        className="flex-wrap gap-2 shadow-none"
+      >
         {[{ id: "all" as const, name: "All courts" }, ...courts].map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            aria-pressed={court === c.id}
-            onClick={() => pickCourt(c.id)}
-            className={"btn btn-sm " + (court === c.id ? "bg-navy text-white" : "border-2 border-navy/30 bg-white")}
-          >
+          <ToggleGroupItem key={c.id} value={String(c.id)} className="flex-none rounded-md! border! px-3">
             {c.name}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
 
       <section aria-labelledby="open-h" className="flex flex-col gap-2">
-        <h2 id="open-h" className="font-semibold">
-          To play ({open.length})
+        <h2 id="open-h" className="flex items-center gap-2 font-semibold">
+          To play <Badge variant="secondary">{open.length}</Badge>
         </h2>
-        {open.length === 0 ? <p className="hint">Nothing left here.</p> : <ul className="flex flex-col gap-2">{open.map((m) => <Row key={m.id} m={m} />)}</ul>}
+        {open.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing left here.</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {open.map((m) => (
+              <Row key={m.id} m={m} />
+            ))}
+          </ul>
+        )}
       </section>
 
-      <section aria-labelledby="done-h" className="flex flex-col gap-2">
-        <button type="button" className="btn-secondary" aria-expanded={showDone} onClick={() => setShowDone(!showDone)} id="done-h">
-          {showDone ? "Hide" : "Show"} completed ({done.length})
-        </button>
-        {showDone && <ul className="flex flex-col gap-2">{done.map((m) => <Row key={m.id} m={m} />)}</ul>}
-      </section>
+      <Collapsible open={showDone} onOpenChange={setShowDone} className="flex flex-col gap-2">
+        <CollapsibleTrigger asChild>
+          <Button variant="outline" id="done-h">
+            {showDone ? "Hide" : "Show"} completed ({done.length})
+            <ChevronDown className={cn("transition-transform", showDone && "rotate-180")} />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul className="flex flex-col gap-2">
+            {done.map((m) => (
+              <Row key={m.id} m={m} />
+            ))}
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }

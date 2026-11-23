@@ -1,14 +1,20 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { Info, Maximize2, MonitorPlay, TriangleAlert } from "lucide-react";
 import type { View } from "@/lib/publicView";
 import { BOX_H, BOX_W, FOOT, GAP_X, HEAD, ROW, layoutBracket, type Placed } from "@/lib/bracketLayout";
 import type { SnapMatch } from "@/lib/snapshot";
+import { cn } from "@/lib/utils";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useLive } from "./LiveProvider";
-import { Empty, MatchCard, MatchMenu, Panel, hrefs, shortCourt, winnerSide } from "./bits";
-import { CloseIcon, ExpandIcon, TvIcon } from "./icons";
-import { PrevNext } from "./PoolsView";
+import { Empty, MatchCard, MatchMenu, PageTitle, Panel, TeamLink, hrefs, shortCourt, winnerSide } from "./bits";
+import { BackLink, PrevNext } from "./PoolsView";
 import { StandingsMini } from "./StandingsMini";
 
 const STATUS_TEXT = {
@@ -32,23 +38,14 @@ export function BracketStageView({ stageId }: { stageId: number }) {
   const header = (
     <>
       <div className="flex items-center gap-2">
-        {div && (
-          <Link prefetch={false} href={hrefs.division(view, div.id)} className="text-sm font-semibold text-darkgold underline">
-            {view.multi ? div.name : "Schedule"}
-          </Link>
-        )}
+        {div && <BackLink href={hrefs.division(view, div.id)}>{view.multi ? div.name : "Schedule"}</BackLink>}
         <span className="flex-1" />
         <PrevNext view={view} prev={prev ? { id: prev.id, name: prev.name } : null} next={next ? { id: next.id, name: next.name } : null} kind="stage" />
       </div>
-      <div>
-        <h1 className="text-2xl font-bold leading-tight">
-          {view.multi && div ? <span className="text-navy/60">{view.divisionCode(div.id)} · </span> : null}
-          {s.name}
-        </h1>
-        <p className="text-sm text-navy/70">
-          {s.type === "swiss" ? `${snap.swiss[s.id]?.length ?? 0} teams · ${s.rounds} rounds` : `${snap.seeds[s.id]?.length ?? 0} teams`} · {view.formatText(s.id)}
-        </p>
-      </div>
+      <PageTitle sub={`${s.type === "swiss" ? `${snap.swiss[s.id]?.length ?? 0} teams · ${s.rounds} rounds` : `${snap.seeds[s.id]?.length ?? 0} teams`} · ${view.formatText(s.id)}`}>
+        {view.multi && div ? <span className="text-muted-foreground">{view.divisionCode(div.id)} · </span> : null}
+        {s.name}
+      </PageTitle>
     </>
   );
 
@@ -71,7 +68,7 @@ export function BracketStageView({ stageId }: { stageId: number }) {
                 </li>
               ))}
             </ol>
-            {s.byes[r - 1] ? <p className="mt-2 text-sm italic text-navy/70">Bye: {view.teamName(s.byes[r - 1]!)}</p> : null}
+            {s.byes[r - 1] ? <p className="mt-2 text-sm text-muted-foreground italic">Bye: {view.teamName(s.byes[r - 1]!)}</p> : null}
           </Panel>
         ))}
         {!rounds.length && <Empty>Round 1 will be posted when pool play is final.</Empty>}
@@ -83,15 +80,18 @@ export function BracketStageView({ stageId }: { stageId: number }) {
   return (
     <div className="flex flex-col gap-3">
       {header}
-      <p className={"rounded-lg px-3 py-2 text-sm " + (status === "projected" ? "bg-buzz/20 font-medium" : "bg-white")}>
-        {status === "projected" ? (
-          <>
-            <strong>Projected</strong> from current standings — teams can change until pool play is final.
-          </>
-        ) : (
-          STATUS_TEXT[status]
-        )}
-      </p>
+      <Alert variant={status === "projected" ? "warning" : "default"}>
+        {status === "projected" ? <TriangleAlert /> : <Info />}
+        <AlertDescription className="text-foreground">
+          {status === "projected" ? (
+            <span>
+              <strong>Projected</strong> from current standings — teams can change until pool play is final.
+            </span>
+          ) : (
+            STATUS_TEXT[status]
+          )}
+        </AlertDescription>
+      </Alert>
       <BracketTree view={view} stageId={stageId} />
     </div>
   );
@@ -101,48 +101,36 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
   const ms = view.snap.matches.filter((m) => m.stageId === stageId);
   const [setScores, setSetScores] = useState(false);
   const [full, setFull] = useState(false);
-  useEffect(() => {
-    if (!full) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
-    document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  }, [full]);
   if (!ms.length) return <Empty>No bracket matches yet.</Empty>;
   const L = layoutBracket(ms);
   const pos = new Map(L.placed.map((p) => [p.m.id, p]));
   const sideY = (p: Placed, side: "a" | "b") => p.y + 2 + HEAD + ROW * (side === "a" ? 0.5 : 1.5) + (side === "b" ? 1 : 0);
+  const name = view.stageById.get(stageId)?.name ?? "Bracket";
 
   const controls = (
-    <div className="flex flex-wrap items-center gap-2">
-      <label className="flex min-h-10 items-center gap-2 rounded-full border border-navy/20 bg-white px-3 text-sm font-semibold">
-        <input type="checkbox" checked={setScores} onChange={(e) => setSetScores(e.target.checked)} className="size-4" />
-        Set scores
-      </label>
-      <button
-        type="button"
-        onClick={() => setFull((f) => !f)}
-        className="flex min-h-10 items-center gap-1.5 rounded-full border border-navy/20 bg-white px-3 text-sm font-semibold"
-      >
-        {full ? <CloseIcon className="size-4" /> : <ExpandIcon className="size-4" />}
-        {full ? "Close full screen" : "Open in full screen"}
-      </button>
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-2">
+        <Switch id={`set-scores-${full ? "f" : "p"}`} checked={setScores} onCheckedChange={setSetScores} />
+        <Label htmlFor={`set-scores-${full ? "f" : "p"}`}>Set scores</Label>
+      </div>
+      {!full && (
+        <Button variant="outline" size="sm" onClick={() => setFull(true)}>
+          <Maximize2 /> Full screen
+        </Button>
+      )}
     </div>
   );
 
   const tree = (
-    <div className="overflow-x-auto overscroll-x-contain rounded-xl border border-navy/12 bg-white p-3 shadow-sm">
+    <div className="overflow-x-auto overscroll-x-contain rounded-xl border bg-card p-3 shadow-xs">
       <div className="relative" style={{ width: L.width, height: L.height }}>
         {L.rounds.map((r) => {
           const first = view.firstStart(ms.filter((m) => m.round === r && m !== L.third));
           const sample = ms.find((m) => m.round === r && m !== L.third)!;
           return (
-            <div key={r} className="absolute top-0 text-xs font-bold uppercase tracking-wide text-navy/65" style={{ left: L.x(r), width: BOX_W }}>
+            <div key={r} className="absolute top-0 text-xs font-bold tracking-wide text-muted-foreground uppercase" style={{ left: L.x(r), width: BOX_W }}>
               {view.roundLabel(sample)}
-              {first && <span className="ml-1 font-normal normal-case text-navy/55">· {view.when(first)}</span>}
+              {first && <span className="ml-1 font-normal normal-case">· {view.when(first)}</span>}
             </div>
           );
         })}
@@ -156,11 +144,19 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
             const y2 = sideY(b, e.side);
             const mx = x1 + GAP_X / 2;
             const done = a.m.status === "final";
-            return <path key={`${e.from}-${e.to}`} d={`M${x1} ${y1}H${mx}V${y2}H${x2}`} fill="none" stroke={done ? "#003d69" : "#05203966"} strokeWidth={done ? 2 : 1.5} />;
+            return (
+              <path
+                key={`${e.from}-${e.to}`}
+                d={`M${x1} ${y1}H${mx}V${y2}H${x2}`}
+                fill="none"
+                stroke={done ? "var(--primary)" : "var(--input)"}
+                strokeWidth={done ? 2 : 1.5}
+              />
+            );
           })}
         </svg>
         {L.third && pos.get(L.third.id) && (
-          <div className="absolute text-xs font-bold uppercase tracking-wide text-navy/65" style={{ left: pos.get(L.third.id)!.x, top: pos.get(L.third.id)!.y - 20 }}>
+          <div className="absolute text-xs font-bold tracking-wide text-muted-foreground uppercase" style={{ left: pos.get(L.third.id)!.x, top: pos.get(L.third.id)!.y - 20 }}>
             3rd place
           </div>
         )}
@@ -173,28 +169,27 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
     </div>
   );
 
-  if (full) {
-    return (
-      <div role="dialog" aria-modal aria-label="Bracket" className="fixed inset-0 z-[60] flex flex-col gap-3 overflow-auto bg-diploma p-3">
-        <div className="flex items-center gap-2">
-          <h2 className="flex-1 truncate text-lg font-bold">{view.stageById.get(stageId)?.name}</h2>
-          {controls}
-        </div>
-        {tree}
-      </div>
-    );
-  }
   return (
     <div className="flex flex-col gap-2">
       {controls}
-      {tree}
-      <p className="text-xs text-navy/60">Scroll sideways to see later rounds.</p>
+      {!full && tree}
+      <p className="text-xs text-muted-foreground">Scroll sideways to see later rounds.</p>
+      <Dialog open={full} onOpenChange={setFull}>
+        <DialogContent className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-3 rounded-none border-0 p-3 sm:max-w-none">
+          <div className="flex items-center gap-3 pr-10">
+            <DialogTitle className="flex-1 truncate">{name}</DialogTitle>
+            <DialogDescription className="sr-only">Full-screen bracket</DialogDescription>
+            {controls}
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">{full && tree}</div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
 function BracketBox({ view, m, setScores }: { view: View; m: SnapMatch; setScores: boolean }) {
-  const w = winnerSide(view, m);
+  const w = winnerSide(m);
   const stream = view.streamOf(m);
   const seedOf = (id: number | null) => (id ? (view.snap.seeds[m.stageId]?.find((s) => s.teamId === id)?.seed ?? null) : null);
   const row = (side: "a" | "b") => {
@@ -203,13 +198,13 @@ function BracketBox({ view, m, setScores }: { view: View; m: SnapMatch; setScore
     const won = m.sets.filter((x) => (side === "a" ? x.a > x.b : x.b > x.a)).length;
     const seed = seedOf(id);
     return (
-      <div className={"flex items-center gap-1.5 px-2 " + (w === side ? "bg-lightgold/35 font-bold" : "")} style={{ height: ROW }}>
-        <span className="w-5 shrink-0 text-right text-[11px] tabular-nums text-navy/50">{seed ?? ""}</span>
-        <span className={"min-w-0 flex-1 truncate text-sm " + (placeholder ? "italic text-navy/55" : "")}>
+      <div className={cn("flex items-center gap-1.5 px-2", w === side && "bg-gold-soft/70 font-bold")} style={{ height: ROW }}>
+        <span className="w-5 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">{seed ?? ""}</span>
+        <span className={cn("min-w-0 flex-1 truncate text-sm", placeholder && "text-muted-foreground italic")}>
           {id ? (
-            <Link prefetch={false} href={hrefs.team(view, id)} className="underline-offset-2 hover:underline">
+            <TeamLink view={view} id={id}>
               {name}
-            </Link>
+            </TeamLink>
           ) : (
             name
           )}
@@ -221,7 +216,7 @@ function BracketBox({ view, m, setScores }: { view: View; m: SnapMatch; setScore
                 const v = side === "a" ? x.a : x.b;
                 const o = side === "a" ? x.b : x.a;
                 return (
-                  <span key={i} className={v > o ? "font-bold" : "text-navy/50"}>
+                  <span key={i} className={v > o ? "font-bold" : "text-muted-foreground"}>
                     {v}
                   </span>
                 );
@@ -233,24 +228,30 @@ function BracketBox({ view, m, setScores }: { view: View; m: SnapMatch; setScore
       </div>
     );
   };
-  const border = m.review ? "border-buzz" : m.status === "live" ? "border-azalea" : "border-navy/20";
   return (
-    <article className={"flex h-full flex-col overflow-visible rounded-md border-2 bg-white " + border} aria-label={`Match ${m.number}`}>
-      <div className="flex items-center gap-1 rounded-t bg-navy/[0.05] px-2 text-[11px]" style={{ height: HEAD }}>
+    <article
+      className={cn("flex h-full flex-col overflow-visible rounded-lg border-2 bg-card shadow-xs", m.review ? "border-warning" : m.status === "live" ? "border-live" : "border-border")}
+      aria-label={`Match ${m.number}`}
+    >
+      <div className="flex items-center gap-1 rounded-t-md bg-muted px-2 text-[11px]" style={{ height: HEAD }}>
         <span className="font-bold">M{m.number}</span>
-        <span className="min-w-0 flex-1 truncate text-navy/70">
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {m.status === "live" ? "Now" : view.when(view.startOf(m))}
           {m.courtId ? ` @ ${shortCourt(view.courtName(m.courtId))}` : ""}
         </span>
-        {m.status === "live" && <span className="rounded bg-azalea px-1 font-bold text-white">LIVE</span>}
-        {stream && <TvIcon className="size-3.5 text-bright-blue" />}
-        <MatchMenu view={view} m={m} />
+        {m.status === "live" && (
+          <Badge variant="live" className="px-1 py-0 text-[10px]">
+            LIVE
+          </Badge>
+        )}
+        {stream && <MonitorPlay className="size-3.5 text-link" />}
+        <MatchMenu view={view} m={m} className="size-6" />
       </div>
       {row("a")}
-      <div className="border-t border-navy/10" />
+      <div className="border-t" />
       {row("b")}
-      <div className="truncate border-t border-navy/10 px-2 text-[11px] leading-[20px] text-navy/60" style={{ height: FOOT }}>
-        {m.work ? `Work: ${view.teamName(m.work)}` : m.review ? "Under review" : " "}
+      <div className="truncate border-t px-2 text-[11px] leading-[20px] text-muted-foreground" style={{ height: FOOT }}>
+        {m.work ? `Work: ${view.teamName(m.work)}` : m.review ? "Under review" : "\u00a0"}
       </div>
     </article>
   );

@@ -5,6 +5,12 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { addTeam, deleteTeam, updateTeam } from "../actions";
 import { ImportTeams } from "./ImportTeams";
 import { divisionCode, getDivisionContext } from "@/lib/division";
+import { Section } from "@/components/admin/bits";
+import { Badge } from "@/components/ui/badge";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Trash2 } from "lucide-react";
 
 export default async function TeamsPage({
   params,
@@ -25,79 +31,81 @@ export default async function TeamsPage({
   const lockedTeam = (divId: number) => setup.lockedDivisionIds.includes(divId);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <Flash ok={sp.ok} error={sp.error} />
 
-      <section className="card">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold">
-            {multi && division ? `${division.name} teams` : "Teams"} ({teams.length})
-          </h2>
-          <span className="hint">Seed 1 = strongest. Seeds drive the snake into pools.</span>
-        </div>
+      <Section
+        title={
+          <>
+            {multi && division ? `${division.name} teams` : "Teams"} <Badge variant="secondary">{teams.length}</Badge>
+          </>
+        }
+        description="Seed 1 = strongest. Seeds drive the snake into pools."
+      >
         {teams.length === 0 ? (
-          <p>No teams yet. Add one below or import a list.</p>
+          <p className="text-muted-foreground">No teams yet. Add one below or import a list.</p>
         ) : (
-          <ul className="flex flex-col divide-y divide-navy/10">
+          <ul className="-mx-4 flex flex-col divide-y">
             {teams.map((team) => (
-              <li key={team.id} className="py-3">
-                <form action={updateTeam} className="grid grid-cols-[1fr_5rem] gap-2 sm:grid-cols-[2fr_1.5fr_5rem_auto_auto] sm:items-end">
+              <li key={team.id} className="px-4 py-3">
+                <form action={updateTeam} className="grid grid-cols-[1fr_5rem] gap-2 sm:grid-cols-[2fr_1.5fr_4.5rem_auto_auto] sm:items-end">
                   <input type="hidden" name="tid" value={t.id} />
                   <input type="hidden" name="id" value={team.id} />
-                  <div className="field">
-                    <label htmlFor={`name-${team.id}`} className="text-sm">
+                  <Field className="gap-1.5">
+                    <FieldLabel htmlFor={`name-${team.id}`} className="text-xs text-muted-foreground">
                       Name
-                    </label>
-                    <input id={`name-${team.id}`} name="name" defaultValue={team.name} required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor={`seed-${team.id}`} className="text-sm">
+                    </FieldLabel>
+                    <Input id={`name-${team.id}`} name="name" defaultValue={team.name} required className="h-10" />
+                  </Field>
+                  <Field className="gap-1.5">
+                    <FieldLabel htmlFor={`seed-${team.id}`} className="text-xs text-muted-foreground">
                       Seed
-                    </label>
-                    <input id={`seed-${team.id}`} name="seed" type="number" min={1} inputMode="numeric" defaultValue={team.seed ?? ""} />
-                  </div>
-                  <div className="field col-span-2 sm:col-span-1 sm:row-start-1 sm:col-start-2">
-                    <label htmlFor={`club-${team.id}`} className="text-sm">
+                    </FieldLabel>
+                    <Input id={`seed-${team.id}`} name="seed" type="number" min={1} inputMode="numeric" defaultValue={team.seed ?? ""} className="h-10" />
+                  </Field>
+                  <Field className="col-span-2 gap-1.5 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+                    <FieldLabel htmlFor={`club-${team.id}`} className="text-xs text-muted-foreground">
                       Club
-                    </label>
-                    <input id={`club-${team.id}`} name="club" defaultValue={team.club} />
-                  </div>
+                    </FieldLabel>
+                    <Input id={`club-${team.id}`} name="club" defaultValue={team.club} className="h-10" />
+                  </Field>
                   <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
-                    <span className="hint whitespace-nowrap">{team.poolName ?? "No pool"}</span>
+                    <Badge variant={team.poolName ? "gold" : "outline"} className="h-6">
+                      {team.poolName ?? "No pool"}
+                    </Badge>
                     {multi && (
-                      <>
-                        <label className="sr-only" htmlFor={`div-${team.id}`}>
-                          Division
-                        </label>
-                        <select
-                          id={`div-${team.id}`}
-                          name="divisionId"
-                          defaultValue={team.divisionId}
-                          disabled={lockedTeam(team.divisionId)}
-                          className="!min-h-10 text-sm"
-                        >
-                          {dctx.divisions.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {divisionCode(d)}
-                            </option>
-                          ))}
-                        </select>
-                      </>
+                      <NativeSelect
+                        aria-label="Division"
+                        id={`div-${team.id}`}
+                        name="divisionId"
+                        defaultValue={team.divisionId}
+                        disabled={lockedTeam(team.divisionId)}
+                        wrapperClassName="w-24"
+                        className="h-10 text-sm"
+                      >
+                        {dctx.divisions.map((d) => (
+                          <NativeSelectOption key={d.id} value={d.id}>
+                            {divisionCode(d)}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
                     )}
                   </div>
                   <div className="col-span-2 flex gap-2 sm:col-span-1">
-                    <SubmitButton className="btn-secondary btn-sm flex-1" pendingText="…">
+                    <SubmitButton variant="outline" size="sm" className="h-10 flex-1" pendingText="Saving…">
                       Save
                     </SubmitButton>
                     <SubmitButton
                       formAction={deleteTeam}
-                      className="btn-danger btn-sm"
-                      pendingText="…"
-                      confirm={`Delete ${team.name}?`}
+                      variant="outline-destructive"
+                      size="icon"
+                      pendingText=""
+                      confirm={`Delete ${team.name}? This can’t be undone.`}
+                      confirmLabel="Delete team"
                       disabled={lockedTeam(team.divisionId)}
                       aria-label={`Delete ${team.name}`}
                     >
-                      Delete
+                      <Trash2 />
                     </SubmitButton>
                   </div>
                 </form>
@@ -105,46 +113,42 @@ export default async function TeamsPage({
             ))}
           </ul>
         )}
-      </section>
+      </Section>
 
-      <form action={addTeam} className="card flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Add a team{multi && division ? ` to ${division.name}` : ""}</h2>
-        <input type="hidden" name="tid" value={t.id} />
-        {division && <input type="hidden" name="div" value={division.id} />}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-          <div className="field sm:col-span-2">
-            <label htmlFor="new-name">Name</label>
-            <input id="new-name" name="name" required />
+      <form action={addTeam}>
+        <Section title={`Add a team${multi && division ? ` to ${division.name}` : ""}`}>
+          <input type="hidden" name="tid" value={t.id} />
+          {division && <input type="hidden" name="div" value={division.id} />}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <Field className="sm:col-span-2">
+              <FieldLabel htmlFor="new-name">Name</FieldLabel>
+              <Input id="new-name" name="name" required />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-club">Club</FieldLabel>
+              <Input id="new-club" name="club" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-seed">Seed</FieldLabel>
+              <Input id="new-seed" name="seed" type="number" min={1} inputMode="numeric" />
+            </Field>
+            <Field className="sm:col-span-2">
+              <FieldLabel htmlFor="new-pool">Pool</FieldLabel>
+              <NativeSelect id="new-pool" name="poolId" defaultValue="0" disabled={locked}>
+                <NativeSelectOption value="0">Unassigned</NativeSelectOption>
+                {pools.map((p) => (
+                  <NativeSelectOption key={p.id} value={p.id}>
+                    {p.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
           </div>
-          <div className="field">
-            <label htmlFor="new-club">Club</label>
-            <input id="new-club" name="club" />
-          </div>
-          <div className="field">
-            <label htmlFor="new-seed">Seed</label>
-            <input id="new-seed" name="seed" type="number" min={1} inputMode="numeric" />
-          </div>
-          <div className="field sm:col-span-2">
-            <label htmlFor="new-pool">Pool</label>
-            <select id="new-pool" name="poolId" defaultValue="0" disabled={locked}>
-              <option value="0">Unassigned</option>
-              {pools.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <SubmitButton>Add team</SubmitButton>
+          <SubmitButton className="self-start">Add team</SubmitButton>
+        </Section>
       </form>
 
-      <ImportTeams
-        tid={t.id}
-        locked={locked}
-        division={division ? { id: division.id, name: division.name } : null}
-        multi={multi}
-      />
+      <ImportTeams tid={t.id} locked={locked} division={division ? { id: division.id, name: division.name } : null} multi={multi} />
     </div>
   );
 }

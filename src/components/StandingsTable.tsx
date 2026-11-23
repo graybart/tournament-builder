@@ -1,6 +1,8 @@
 import type { StandingRow } from "@/engine/standings";
+import { cn } from "@/lib/utils";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-/** Pool standings table. Used by admin and public pages. */
+/** Pool standings table for organizers (more columns than the public one). */
 export function StandingsTable({
   rows,
   nameOf,
@@ -18,66 +20,47 @@ export function StandingsTable({
   const notes = rows.filter((r) => r.tieNotes.length);
   return (
     <div className="flex flex-col gap-2">
-      <table className="w-full border-collapse text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="border-b-2 border-navy/20 text-left">
-            <th scope="col" className="w-8 py-2 pr-1">
-              #
-            </th>
-            <th scope="col" className="py-2">
-              Team
-            </th>
-            <th scope="col" className="px-1 py-2 text-center" title={showSplits ? "Wins-Losses-Splits" : "Wins-Losses"}>
+      <Table>
+        <TableCaption className="sr-only">{caption}</TableCaption>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-8 pl-0">#</TableHead>
+            <TableHead>Team</TableHead>
+            <TableHead className="text-center" title={showSplits ? "Wins-Losses-Splits" : "Wins-Losses"}>
               {showSplits ? "W-L-S" : "W-L"}
-            </th>
-            <th scope="col" className="px-1 py-2 text-center">
-              Sets
-            </th>
-            <th scope="col" className="px-1 py-2 text-right">
-              Pts ±
-            </th>
-            <th scope="col" className="hidden px-1 py-2 text-right sm:table-cell">
-              Pt ratio
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            </TableHead>
+            <TableHead className="text-center">Sets</TableHead>
+            <TableHead className="text-right">Pts ±</TableHead>
+            <TableHead className="hidden pr-0 text-right sm:table-cell">Pt ratio</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((r) => (
-            <tr
-              key={r.teamId}
-              className={
-                "border-b border-navy/10 " +
-                (r.teamId === highlightTeamId ? "bg-lightgold/40 font-semibold " : "") +
-                (r.unresolved ? "bg-buzz/15" : "")
-              }
-            >
-              <td className="py-2 pr-1 font-bold tabular-nums">
+            <TableRow key={r.teamId} className={cn(r.teamId === highlightTeamId && "bg-gold-soft/60 font-semibold", r.unresolved && "bg-warning/10")}>
+              <TableCell className="pl-0 font-bold tabular-nums">
                 {r.rank}
                 {r.unresolved ? "*" : ""}
-              </td>
-              <th scope="row" className="py-2 text-left font-semibold">
-                {nameOf(r.teamId)}
-              </th>
-              <td className="px-1 py-2 text-center tabular-nums">
+              </TableCell>
+              <TableCell className="font-semibold whitespace-normal">{nameOf(r.teamId)}</TableCell>
+              <TableCell className="text-center tabular-nums">
                 {r.wins}-{r.losses}
                 {showSplits ? `-${r.splits}` : ""}
-              </td>
-              <td className="px-1 py-2 text-center tabular-nums">
+              </TableCell>
+              <TableCell className="text-center tabular-nums">
                 {r.setsWon}-{r.setsLost}
-              </td>
-              <td className="px-1 py-2 text-right tabular-nums">
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
                 {r.pointDiff > 0 ? "+" : ""}
                 {r.pointDiff}
-              </td>
-              <td className="hidden px-1 py-2 text-right tabular-nums sm:table-cell">{ratio(r.pointRatio)}</td>
-            </tr>
+              </TableCell>
+              <TableCell className="hidden pr-0 text-right tabular-nums sm:table-cell">{ratio(r.pointRatio)}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       {notes.length > 0 && (
         <details className="text-sm">
-          <summary className="flex min-h-10 cursor-pointer items-center font-medium text-darkgold">How ties were broken</summary>
+          <summary className="flex min-h-9 cursor-pointer items-center font-semibold text-link">How ties were broken</summary>
           <ul className="mt-1 flex flex-col gap-1">
             {notes.map((r) => (
               <li key={r.teamId}>

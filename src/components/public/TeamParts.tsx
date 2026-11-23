@@ -1,20 +1,26 @@
 "use client";
 
 import Link from "next/link";
+import { ChevronRight, ClipboardList, Star, Trophy, Volleyball } from "lucide-react";
 import { ordinal } from "@/engine/seeding";
 import type { View } from "@/lib/publicView";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLive } from "./LiveProvider";
 import { useFollow } from "./useFollow";
-import { Chip, Empty, MatchCard, hrefs, pointPct, recordText, shortCourt, timeText } from "./bits";
-import { ChevronRight, StarIcon, VolleyballIcon, WhistleIcon } from "./icons";
+import { Empty, MatchCard, hrefs, pointPct, recordText, shortCourt, timeText } from "./bits";
 
 export function FollowStar({ teamIds, label, size = "md" }: { teamIds: number[]; label: string; size?: "sm" | "md" }) {
   const { snap } = useLive();
   const f = useFollow(snap.tournament.slug);
   const on = teamIds.length > 0 && teamIds.every((id) => f.has(id));
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size={size === "sm" ? "icon-sm" : "icon"}
       aria-pressed={on}
       aria-label={on ? `Remove ${label} from favorites` : `Add ${label} to favorites`}
       onClick={(e) => {
@@ -22,14 +28,14 @@ export function FollowStar({ teamIds, label, size = "md" }: { teamIds: number[];
         e.stopPropagation();
         f.setMany(teamIds, !on);
       }}
-      className={"flex shrink-0 items-center justify-center rounded-full hover:bg-navy/8 " + (size === "sm" ? "size-9" : "size-11")}
+      className="shrink-0 rounded-full"
     >
-      <StarIcon filled={on} className={(size === "sm" ? "size-5 " : "size-6 ") + (on ? "text-gold" : "text-navy/40")} />
-    </button>
+      <Star className={cn(size === "sm" ? "size-5" : "size-6", on ? "text-gold" : "text-muted-foreground/60")} fill={on ? "currentColor" : "none"} />
+    </Button>
   );
 }
 
-/** Division chip, pool chip with place, and the team's record. */
+/** Division badge, pool badge with place, and the team's record. */
 export function TeamChips({ view, teamId }: { view: View; teamId: number }) {
   const pool = view.poolOfTeam(teamId);
   const row = pool?.standings.find((r) => r.teamId === teamId);
@@ -37,16 +43,16 @@ export function TeamChips({ view, teamId }: { view: View; teamId: number }) {
   const played = rec.wins + rec.losses + rec.splits;
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-xs">
-      {view.multi && <Chip tone="navy">{view.divisionCode(view.teamById.get(teamId)?.divisionId)}</Chip>}
+      {view.multi && <Badge>{view.divisionCode(view.teamById.get(teamId)?.divisionId)}</Badge>}
       {pool && (
-        <Chip tone="gold">
+        <Badge variant="gold">
           {pool.name}
           {row && pool.completed > 0 ? ` · ${ordinal(row.rank)}` : ""}
-        </Chip>
+        </Badge>
       )}
       {played > 0 && (
-        <span className="tabular-nums text-navy/75">
-          <strong className="text-navy">{recordText(rec)}</strong> · sets {rec.setsWon}-{rec.setsLost} · {pointPct(rec)}
+        <span className="text-muted-foreground tabular-nums">
+          <strong className="text-foreground">{recordText(rec)}</strong> · sets {rec.setsWon}-{rec.setsLost} · {pointPct(rec)}
         </span>
       )}
     </span>
@@ -61,16 +67,15 @@ export function NextLines({ view, teamId }: { view: View; teamId: number }) {
     <span className="flex items-center gap-1.5">
       {icon}
       <span>
-        <span className="text-navy/65">{verb}</span>{" "}
-        <strong>{m.status === "live" ? "Now" : timeText(view, m)}</strong>
-        {m.courtId ? <span className="text-navy/65"> · {shortCourt(view.courtName(m.courtId))}</span> : null}
+        <span className="text-muted-foreground">{verb}</span> <strong>{m.status === "live" ? "Now" : timeText(view, m)}</strong>
+        {m.courtId ? <span className="text-muted-foreground"> · {shortCourt(view.courtName(m.courtId))}</span> : null}
       </span>
     </span>
   );
   return (
     <span className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
-      {play && line(<VolleyballIcon className="size-4 text-navy/60" />, "Plays", play)}
-      {work && line(<WhistleIcon className="size-4 text-navy/60" />, "Works", work)}
+      {play && line(<Volleyball className="size-4 text-muted-foreground" />, "Plays", play)}
+      {work && line(<ClipboardList className="size-4 text-muted-foreground" />, "Works", work)}
     </span>
   );
 }
@@ -81,15 +86,15 @@ export function FutureList({ view, poolId, teamId }: { view: View; poolId: numbe
   const futures = view.placeFutures(poolId);
   if (!pool || !futures.length) return null;
   const myPlace = teamId && pool.completed > 0 ? pool.standings.find((r) => r.teamId === teamId)?.rank : undefined;
-  if (!futures.some((f) => f.stage)) return <p className="text-sm text-navy/70">Next stages haven’t been posted yet.</p>;
+  if (!futures.some((f) => f.stage)) return <p className="text-sm text-muted-foreground">Next stages haven’t been posted yet.</p>;
   return (
-    <ol className="flex flex-col divide-y divide-navy/10">
+    <ol className="-mx-4 flex flex-col divide-y">
       {futures.map((f) => (
-        <li key={f.place} className={"flex items-start gap-3 py-2 " + (f.place === myPlace ? "-mx-3 bg-lightgold/30 px-3" : "")}>
-          <span className="w-10 shrink-0 font-bold tabular-nums">{ordinal(f.place)}</span>
+        <li key={f.place} className={cn("flex items-start gap-3 px-4 py-2.5", f.place === myPlace && "bg-gold-soft/60")}>
+          <span className="w-10 shrink-0 pt-0.5 font-bold tabular-nums">{ordinal(f.place)}</span>
           <span className="min-w-0 flex-1 text-sm">
             {!f.stage ? (
-              <span className="text-navy/60">Done for the day</span>
+              <span className="text-muted-foreground">Done for the day</span>
             ) : (
               <>
                 <Link prefetch={false} href={hrefs.stage(view, f.stage.id)} className="font-semibold underline-offset-2 hover:underline">
@@ -99,19 +104,19 @@ export function FutureList({ view, poolId, teamId }: { view: View; poolId: numbe
                   <>
                     {" "}
                     · M{f.match.number} vs <span className="italic">{f.opponent}</span>
-                    <span className="block text-navy/70">
+                    <span className="block text-muted-foreground">
                       {timeText(view, f.match)}
                       {f.match.courtId ? ` · ${view.courtName(f.match.courtId)}` : ""}
                       {f.match.work ? ` · Work: ${view.teamName(f.match.work)}` : ""}
                     </span>
                   </>
                 ) : (
-                  f.note && <span className="text-navy/70"> · {f.note}</span>
+                  f.note && <span className="text-muted-foreground"> · {f.note}</span>
                 )}
               </>
             )}
           </span>
-          {f.place === myPlace && <Chip tone="navy">Now</Chip>}
+          {f.place === myPlace && <Badge>Now</Badge>}
         </li>
       ))}
     </ol>
@@ -126,8 +131,12 @@ export function TeamFuture({ view, teamId }: { view: View; teamId: number }) {
   if (pool && !poolDone) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-sm text-navy/70">Where {view.teamName(teamId)} goes depending on how it finishes in {pool.name}:</p>
-        <FutureList view={view} poolId={pool.id} teamId={teamId} />
+        <p className="text-sm text-muted-foreground">
+          Where {view.teamName(teamId)} goes depending on how it finishes in {pool.name}:
+        </p>
+        <div className="rounded-xl border bg-card px-4">
+          <FutureList view={view} poolId={pool.id} teamId={teamId} />
+        </div>
       </div>
     );
   }
@@ -141,29 +150,29 @@ export function TeamFuture({ view, teamId }: { view: View; teamId: number }) {
           <Link prefetch={false} href={hrefs.stage(view, s.id)} className="underline-offset-2 hover:underline">
             {s.name}
           </Link>
-          {path.seed ? <span className="font-normal text-navy/65"> · seed {path.seed}</span> : null}
+          {path.seed ? <span className="font-normal text-muted-foreground"> · seed {path.seed}</span> : null}
         </h4>
         {finish ? (
-          <p className="text-sm">
-            Finished <strong>{ordinal(finish)}</strong> in {s.name}.
+          <p className="flex items-center gap-2 text-sm">
+            <Trophy className="size-4 text-gold" /> Finished <strong>{ordinal(finish)}</strong> in {s.name}.
           </p>
         ) : current ? (
           <>
             <MatchCard view={view} m={current} highlightTeamId={teamId} showLabel={false} />
             {path.ifWin && (
-              <p className="flex items-center gap-1 text-sm text-navy/75">
+              <p className="flex items-center gap-1 text-sm text-muted-foreground">
                 <ChevronRight className="size-4" /> If they win: M{path.ifWin.number}, {timeText(view, path.ifWin)}
                 {path.ifWin.courtId ? ` · ${view.courtName(path.ifWin.courtId)}` : ""}
               </p>
             )}
           </>
         ) : (
-          <p className="text-sm text-navy/70">Out of {s.name}.</p>
+          <p className="text-sm text-muted-foreground">Out of {s.name}.</p>
         )}
       </div>
     );
   });
-  if (!parts.length) return <p className="text-sm text-navy/70">{pool ? "No later matches posted for this team." : "Nothing scheduled yet."}</p>;
+  if (!parts.length) return <Empty>{pool ? "No later matches posted for this team." : "Nothing scheduled yet."}</Empty>;
   return <div className="flex flex-col gap-4">{parts}</div>;
 }
 
@@ -183,22 +192,27 @@ export function TeamMatches({ view, teamId, which }: { view: View; teamId: numbe
   );
 }
 
-/** Team detail sections: Schedule, Results, Future. Used inline, on the team page and in Favorites. */
-export function TeamSections({ view, teamId }: { view: View; teamId: number }) {
+/** Team detail as tabs: Schedule, Future, Results. Used inline, on the team page and in Favorites. */
+export function TeamSections({ view, teamId, defaultTab = "schedule" }: { view: View; teamId: number; defaultTab?: "schedule" | "future" | "results" }) {
+  const results = view.teamDuties(teamId).filter((d) => d.m.status === "final" && d.role === "play").length;
   return (
-    <div className="flex flex-col gap-5">
-      <section aria-label="Schedule" className="flex flex-col gap-2">
-        <h3 className="text-sm font-bold uppercase tracking-wide text-navy/65">Schedule</h3>
+    <Tabs defaultValue={defaultTab}>
+      <TabsList aria-label="Team details">
+        <TabsTrigger value="schedule">Schedule</TabsTrigger>
+        <TabsTrigger value="future">Future</TabsTrigger>
+        <TabsTrigger value="results">
+          Results{results ? <span className="text-muted-foreground tabular-nums">{results}</span> : null}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="schedule">
         <TeamMatches view={view} teamId={teamId} which="upcoming" />
-      </section>
-      <section aria-label="Future" className="flex flex-col gap-2">
-        <h3 className="text-sm font-bold uppercase tracking-wide text-navy/65">Future</h3>
+      </TabsContent>
+      <TabsContent value="future">
         <TeamFuture view={view} teamId={teamId} />
-      </section>
-      <section aria-label="Results" className="flex flex-col gap-2">
-        <h3 className="text-sm font-bold uppercase tracking-wide text-navy/65">Results</h3>
+      </TabsContent>
+      <TabsContent value="results">
         <TeamMatches view={view} teamId={teamId} which="results" />
-      </section>
-    </div>
+      </TabsContent>
+    </Tabs>
   );
 }

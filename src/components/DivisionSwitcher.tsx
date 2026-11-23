@@ -3,8 +3,10 @@
 import { usePathname } from "next/navigation";
 import { useTransition } from "react";
 import { chooseDivision } from "@/app/admin/actions";
+import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-/** Chips to pick the division the admin tabs work on. Only shown for multi-division tournaments. */
+/** Pick the division the admin tabs work on. Only shown for multi-division tournaments. */
 export function DivisionSwitcher({
   tid,
   divisions,
@@ -17,30 +19,31 @@ export function DivisionSwitcher({
   const path = usePathname();
   const [pending, start] = useTransition();
   return (
-    <div role="group" aria-label="Division" className={"-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 " + (pending ? "opacity-60" : "")}>
-      <span className="self-center text-sm font-semibold text-navy/70">Division:</span>
-      {divisions.map((d) => (
-        <button
-          key={d.id}
-          type="button"
-          aria-pressed={d.id === currentId}
-          onClick={() =>
-            start(async () => {
-              const fd = new FormData();
-              fd.set("tid", String(tid));
-              fd.set("div", String(d.id));
-              fd.set("back", path);
-              await chooseDivision(fd);
-            })
-          }
-          className={
-            "flex min-h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-sm font-bold whitespace-nowrap transition-colors " +
-            (d.id === currentId ? "bg-navy text-white" : "border border-navy/20 bg-white text-navy hover:border-navy/50")
-          }
-        >
-          {d.label} <span className={d.id === currentId ? "text-white/70" : "text-navy/50"}>· {d.teams}</span>
-        </button>
-      ))}
+    <div className={cn("-mx-4 mb-4 flex items-center gap-2 overflow-x-auto px-4 pb-1", pending && "opacity-60")}>
+      <span className="text-sm font-semibold text-muted-foreground">Division</span>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        aria-label="Division"
+        value={currentId ? String(currentId) : ""}
+        onValueChange={(v) => {
+          if (!v) return;
+          start(async () => {
+            const fd = new FormData();
+            fd.set("tid", String(tid));
+            fd.set("div", v);
+            fd.set("back", path);
+            await chooseDivision(fd);
+          });
+        }}
+      >
+        {divisions.map((d) => (
+          <ToggleGroupItem key={d.id} value={String(d.id)} className="px-3.5">
+            {d.label} <span className="opacity-60">· {d.teams}</span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
     </div>
   );
 }

@@ -8,6 +8,14 @@ import { addDivision, removeDivision, updateCourts, updateDivision, updatePoolSt
 import { CourtsEditor } from "@/components/CourtsEditor";
 import { divisionCode, getDivisionContext } from "@/lib/division";
 import type { PoolStageConfig } from "@/engine/types";
+import { CheckItem, Section, SwitchRow } from "@/components/admin/bits";
+import { Badge } from "@/components/ui/badge";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
 
 export default async function SettingsPage({
   params,
@@ -27,138 +35,133 @@ export default async function SettingsPage({
   const poolConfig = poolStage?.config as PoolStageConfig | undefined;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <Flash ok={sp.ok} error={sp.error} />
 
-      <form action={updateTournament} className="card flex flex-col gap-4">
-        <h2 className="text-lg font-semibold">Event</h2>
-        <input type="hidden" name="tid" value={t.id} />
-        <div className="field">
-          <label htmlFor="name">Name</label>
-          <input id="name" name="name" defaultValue={t.name} required />
-        </div>
-        <div className="field">
-          <label htmlFor="slug">Public link name</label>
-          <input id="slug" name="slug" defaultValue={t.slug} pattern="[a-z0-9\-]+" />
-          <span className="hint">Public pages live at /{t.slug}. Lowercase letters, numbers, dashes.</span>
-        </div>
-        <div className="field">
-          <label htmlFor="venue">Venue</label>
-          <input id="venue" name="venue" defaultValue={t.venue} />
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="field">
-            <label htmlFor="startDate">Start date</label>
-            <input id="startDate" name="startDate" type="date" defaultValue={t.startDate} required />
-          </div>
-          <div className="field">
-            <label htmlFor="endDate">End date</label>
-            <input id="endDate" name="endDate" type="date" defaultValue={t.endDate} />
-          </div>
-        </div>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 font-medium">Stages</legend>
-          <label className="flex min-h-12 items-center gap-3">
-            <input type="radio" name="format" value="pool_bracket" defaultChecked={s.format === "pool_bracket"} className="size-5" />
-            Pools → bracket
-          </label>
-          <label className="flex min-h-12 items-center gap-3">
-            <input type="radio" name="format" value="pool_swiss_bracket" defaultChecked={s.format === "pool_swiss_bracket"} className="size-5" />
-            Pools → Swiss rounds → bracket
-          </label>
-        </fieldset>
-        <label className="flex min-h-12 items-center gap-3">
-          <input type="checkbox" name="advanceBestThirds" defaultChecked={s.advanceBestThirds} className="size-5" />
-          <span>
-            Allow “best next-place teams” to advance across pools
-            <span className="hint block">Compared by set ratio, then point ratio, so uneven pools stay fair.</span>
-          </span>
-        </label>
-        <label className="flex min-h-12 items-center gap-3">
-          <input type="checkbox" name="multiDivision" defaultChecked={!!s.multiDivision} className="size-5" />
-          <span>
-            Several divisions in this tournament
-            <span className="hint block">Adds a division picker here and on the public site. Leave off for a single division.</span>
-          </span>
-        </label>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="field">
-            <label htmlFor="defaultMatchMinutes">Estimated minutes per match</label>
-            <input id="defaultMatchMinutes" name="defaultMatchMinutes" type="number" min={10} max={240} defaultValue={s.defaultMatchMinutes} />
-            <span className="hint">Used for court-queue time estimates.</span>
-          </div>
-          <div className="field">
-            <label htmlFor="staleAfterMinutes">Stale warning after (minutes)</label>
-            <input id="staleAfterMinutes" name="staleAfterMinutes" type="number" min={1} max={60} defaultValue={s.staleAfterMinutes} />
-            <span className="hint">Public pages warn when they haven’t refreshed for this long.</span>
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="about">About this event (public “About Event” page)</label>
-          <textarea id="about" name="about" rows={6} defaultValue={t.about} placeholder={"Location, contacts, rules, parking…\nLinks like https://example.com become clickable."} />
-        </div>
-        <div className="field">
-          <label htmlFor="logoUrl">Logo image link (optional)</label>
-          <input id="logoUrl" name="logoUrl" type="url" inputMode="url" placeholder="https://…/logo.png" defaultValue={t.logoUrl} />
-        </div>
-        <SubmitButton>Save event settings</SubmitButton>
+      <form action={updateTournament}>
+        <Section title="Event" description="Name, dates and how the tournament runs.">
+          <input type="hidden" name="tid" value={t.id} />
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="name">Name</FieldLabel>
+              <Input id="name" name="name" defaultValue={t.name} required />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="slug">Public link name</FieldLabel>
+              <Input id="slug" name="slug" defaultValue={t.slug} pattern="[a-z0-9\-]+" />
+              <FieldDescription>Public pages live at /{t.slug}. Lowercase letters, numbers, dashes.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="venue">Venue</FieldLabel>
+              <Input id="venue" name="venue" defaultValue={t.venue} />
+            </Field>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="startDate">Start date</FieldLabel>
+                <Input id="startDate" name="startDate" type="date" defaultValue={t.startDate} required />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="endDate">End date</FieldLabel>
+                <Input id="endDate" name="endDate" type="date" defaultValue={t.endDate} />
+              </Field>
+            </div>
+            <FieldSet className="gap-2">
+              <FieldLegend className="mb-0 text-sm">Stages</FieldLegend>
+              <RadioGroup name="format" defaultValue={s.format} className="gap-2">
+                {[
+                  ["pool_bracket", "Pools → bracket"],
+                  ["pool_swiss_bracket", "Pools → Swiss rounds → bracket"],
+                ].map(([v, l]) => (
+                  <Label key={v} htmlFor={`fmt-${v}`} className="flex min-h-11 items-center gap-3 rounded-lg border px-3 font-medium has-[[data-state=checked]]:border-primary/50 has-[[data-state=checked]]:bg-accent">
+                    <RadioGroupItem id={`fmt-${v}`} value={v!} />
+                    {l}
+                  </Label>
+                ))}
+              </RadioGroup>
+            </FieldSet>
+            <SwitchRow
+              id="advanceBestThirds"
+              name="advanceBestThirds"
+              defaultChecked={s.advanceBestThirds}
+              label="Allow “best next-place teams” to advance across pools"
+              description="Compared by set ratio, then point ratio, so uneven pools stay fair."
+            />
+            <SwitchRow
+              id="multiDivision"
+              name="multiDivision"
+              defaultChecked={!!s.multiDivision}
+              label="Several divisions in this tournament"
+              description="Adds a division picker here and on the public site. Leave off for a single division."
+            />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="defaultMatchMinutes">Estimated minutes per match</FieldLabel>
+                <Input id="defaultMatchMinutes" name="defaultMatchMinutes" type="number" min={10} max={240} defaultValue={s.defaultMatchMinutes} />
+                <FieldDescription>Used for court-queue time estimates.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="staleAfterMinutes">Stale warning after (minutes)</FieldLabel>
+                <Input id="staleAfterMinutes" name="staleAfterMinutes" type="number" min={1} max={60} defaultValue={s.staleAfterMinutes} />
+                <FieldDescription>Public pages warn when they haven’t refreshed for this long.</FieldDescription>
+              </Field>
+            </div>
+            <Field>
+              <FieldLabel htmlFor="about">About this event</FieldLabel>
+              <Textarea id="about" name="about" rows={6} defaultValue={t.about} placeholder={"Location, contacts, rules, parking…\nLinks like https://example.com become clickable."} />
+              <FieldDescription>Shown on the public “About Event” page.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="logoUrl">Logo image link (optional)</FieldLabel>
+              <Input id="logoUrl" name="logoUrl" type="url" inputMode="url" placeholder="https://…/logo.png" defaultValue={t.logoUrl} />
+            </Field>
+            <SubmitButton className="self-start">Save event settings</SubmitButton>
+          </FieldGroup>
+        </Section>
       </form>
 
       {multi && (
-        <section className="card flex flex-col gap-4" aria-labelledby="divs-h">
-          <h2 id="divs-h" className="text-lg font-semibold">
-            Divisions
-          </h2>
-          <p className="hint">
-            The short code shows on chips and match labels (e.g. “18 O”). Usual courts are pre-checked when you generate that
-            division’s schedule.
-          </p>
+        <Section id="divs-h" title="Divisions" description="The short code shows on badges and match labels (e.g. “18 O”). Usual courts are pre-checked when you generate that division’s schedule.">
           <ul className="flex flex-col gap-3">
             {dctx.divisions.map((d) => (
-              <li key={d.id} className="rounded-md border border-navy/15 p-3">
+              <li key={d.id} className="rounded-lg border p-3">
                 <form action={updateDivision} className="flex flex-col gap-3">
                   <input type="hidden" name="tid" value={t.id} />
                   <input type="hidden" name="id" value={d.id} />
                   <div className="grid grid-cols-[1fr_7rem] gap-2">
-                    <div className="field">
-                      <label className="text-sm" htmlFor={`dn-${d.id}`}>
-                        Name
-                      </label>
-                      <input id={`dn-${d.id}`} name="name" defaultValue={d.name} required />
-                    </div>
-                    <div className="field">
-                      <label className="text-sm" htmlFor={`dc-${d.id}`}>
-                        Code
-                      </label>
-                      <input id={`dc-${d.id}`} name="code" defaultValue={d.code} maxLength={12} placeholder={d.name.slice(0, 6)} />
-                    </div>
+                    <Field className="gap-1.5">
+                      <FieldLabel htmlFor={`dn-${d.id}`}>Name</FieldLabel>
+                      <Input id={`dn-${d.id}`} name="name" defaultValue={d.name} required />
+                    </Field>
+                    <Field className="gap-1.5">
+                      <FieldLabel htmlFor={`dc-${d.id}`}>Code</FieldLabel>
+                      <Input id={`dc-${d.id}`} name="code" defaultValue={d.code} maxLength={12} placeholder={d.name.slice(0, 6)} />
+                    </Field>
                   </div>
-                  <fieldset>
-                    <legend className="text-sm font-medium">Usual courts</legend>
-                    <div className="mt-1 flex flex-wrap gap-x-4">
+                  <FieldSet className="gap-2">
+                    <FieldLegend className="mb-0 text-sm">Usual courts</FieldLegend>
+                    <div className="flex flex-wrap gap-2">
                       {courts.map((c) => (
-                        <label key={c.id} className="flex min-h-10 items-center gap-2 text-sm">
-                          <input type="checkbox" name="courtIds" value={c.id} defaultChecked={d.courtIds.includes(c.id)} className="size-5" />
-                          {c.name}
-                        </label>
+                        <CheckItem key={c.id} id={`dcourt-${d.id}-${c.id}`} name="courtIds" value={c.id} label={c.name} defaultChecked={d.courtIds.includes(c.id)} />
                       ))}
                     </div>
-                  </fieldset>
+                  </FieldSet>
                   <div className="flex flex-wrap items-center gap-2">
-                    <SubmitButton className="btn-secondary btn-sm" pendingText="…">
+                    <SubmitButton variant="outline" size="sm" pendingText="Saving…">
                       Save {divisionCode(d)}
                     </SubmitButton>
-                    <span className="hint">{teamCount(d.id)} teams</span>
+                    <Badge variant="secondary">{teamCount(d.id)} teams</Badge>
                   </div>
                 </form>
                 <form action={removeDivision} className="mt-2">
                   <input type="hidden" name="tid" value={t.id} />
                   <input type="hidden" name="id" value={d.id} />
                   <SubmitButton
-                    className="btn-danger btn-sm"
-                    pendingText="…"
+                    variant="outline-destructive"
+                    size="sm"
+                    pendingText="Deleting…"
                     disabled={teamCount(d.id) > 0 || dctx.divisions.length === 1}
-                    confirm={`Delete ${d.name}?`}
+                    confirm={`Delete the ${d.name} division? This can’t be undone.`}
+                    confirmLabel="Delete division"
                   >
                     Delete division
                   </SubmitButton>
@@ -166,87 +169,87 @@ export default async function SettingsPage({
               </li>
             ))}
           </ul>
-          <form action={addDivision} className="flex flex-col gap-3 rounded-md border-2 border-dashed border-navy/25 p-3">
+          <form action={addDivision} className="flex flex-col gap-3 rounded-lg border border-dashed p-3">
             <h3 className="font-semibold">Add a division</h3>
             <input type="hidden" name="tid" value={t.id} />
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_7rem_7rem]">
-              <div className="field">
-                <label className="text-sm" htmlFor="nd-name">
-                  Name
-                </label>
-                <input id="nd-name" name="name" required placeholder="16 Club" />
-              </div>
-              <div className="field">
-                <label className="text-sm" htmlFor="nd-code">
-                  Code
-                </label>
-                <input id="nd-code" name="code" maxLength={12} placeholder="16 C" />
-              </div>
-              <div className="field">
-                <label className="text-sm" htmlFor="nd-pools">
-                  Pools
-                </label>
-                <input id="nd-pools" name="poolCount" type="number" min={0} max={64} defaultValue={2} inputMode="numeric" />
-              </div>
+              <Field className="gap-1.5">
+                <FieldLabel htmlFor="nd-name">Name</FieldLabel>
+                <Input id="nd-name" name="name" required placeholder="16 Club" />
+              </Field>
+              <Field className="gap-1.5">
+                <FieldLabel htmlFor="nd-code">Code</FieldLabel>
+                <Input id="nd-code" name="code" maxLength={12} placeholder="16 C" />
+              </Field>
+              <Field className="gap-1.5">
+                <FieldLabel htmlFor="nd-pools">Pools</FieldLabel>
+                <Input id="nd-pools" name="poolCount" type="number" min={0} max={64} defaultValue={2} inputMode="numeric" />
+              </Field>
             </div>
-            <SubmitButton className="btn-secondary">Add division</SubmitButton>
+            <SubmitButton variant="outline" className="self-start">
+              Add division
+            </SubmitButton>
           </form>
-        </section>
+        </Section>
       )}
 
       {poolStage && poolConfig && (
-        <form action={updatePoolStage} className="card flex flex-col gap-4">
-          <h2 className="text-lg font-semibold">Pool play format{multi && division ? ` — ${division.name}` : ""}</h2>
-          <input type="hidden" name="tid" value={t.id} />
-          {division && <input type="hidden" name="div" value={division.id} />}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="field">
-              <label htmlFor="mode">Match type</label>
-              <select id="mode" name="mode" defaultValue={poolStage.matchFormat.mode}>
-                <option value="fixed_sets">Fixed number of sets (splits allowed)</option>
-                <option value="best_of">Best of N</option>
-              </select>
+        <form action={updatePoolStage}>
+          <Section title={`Pool play format${multi && division ? ` — ${division.name}` : ""}`}>
+            <input type="hidden" name="tid" value={t.id} />
+            {division && <input type="hidden" name="div" value={division.id} />}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="mode">Match type</FieldLabel>
+                <NativeSelect id="mode" name="mode" defaultValue={poolStage.matchFormat.mode}>
+                  <NativeSelectOption value="fixed_sets">Fixed number of sets (splits allowed)</NativeSelectOption>
+                  <NativeSelectOption value="best_of">Best of N</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="sets">Sets</FieldLabel>
+                <Input id="sets" name="sets" type="number" min={1} max={7} defaultValue={poolStage.matchFormat.sets} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="targets">Points per set</FieldLabel>
+                <Input id="targets" name="targets" defaultValue={poolStage.matchFormat.targets.join(",")} inputMode="numeric" />
+                <FieldDescription>e.g. 25,25 or 25,25,15. The last number repeats.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="winBy">Win by</FieldLabel>
+                <Input id="winBy" name="winBy" type="number" min={1} max={5} defaultValue={poolStage.matchFormat.winBy} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="roundRobin">Round robin</FieldLabel>
+                <NativeSelect id="roundRobin" name="roundRobin" defaultValue={poolConfig.roundRobin}>
+                  <NativeSelectOption value="full">Full</NativeSelectOption>
+                  <NativeSelectOption value="partial">Partial</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="matchesPerTeam">Matches per team (partial only)</FieldLabel>
+                <Input id="matchesPerTeam" name="matchesPerTeam" type="number" min={1} max={20} defaultValue={poolConfig.matchesPerTeam ?? 3} />
+              </Field>
             </div>
-            <div className="field">
-              <label htmlFor="sets">Sets</label>
-              <input id="sets" name="sets" type="number" min={1} max={7} defaultValue={poolStage.matchFormat.sets} />
-            </div>
-            <div className="field">
-              <label htmlFor="targets">Points per set</label>
-              <input id="targets" name="targets" defaultValue={poolStage.matchFormat.targets.join(",")} inputMode="numeric" />
-              <span className="hint">e.g. 25,25 or 25,25,15. The last number repeats.</span>
-            </div>
-            <div className="field">
-              <label htmlFor="winBy">Win by</label>
-              <input id="winBy" name="winBy" type="number" min={1} max={5} defaultValue={poolStage.matchFormat.winBy} />
-            </div>
-            <div className="field">
-              <label htmlFor="roundRobin">Round robin</label>
-              <select id="roundRobin" name="roundRobin" defaultValue={poolConfig.roundRobin}>
-                <option value="full">Full</option>
-                <option value="partial">Partial</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="matchesPerTeam">Matches per team (partial only)</label>
-              <input id="matchesPerTeam" name="matchesPerTeam" type="number" min={1} max={20} defaultValue={poolConfig.matchesPerTeam ?? 3} />
-            </div>
-          </div>
-          <TiebreakerEditor name="tiebreakers" initial={poolConfig.tiebreakers} />
-          <SubmitButton>Save pool format</SubmitButton>
+            <TiebreakerEditor name="tiebreakers" initial={poolConfig.tiebreakers} />
+            <SubmitButton className="self-start">Save pool format</SubmitButton>
+          </Section>
         </form>
       )}
 
       <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name, streamUrl: c.streamUrl }))} action={updateCourts} />
 
-      <form action={deleteTournament} className="card flex flex-col gap-3 border-azalea/40">
-        <h2 className="text-lg font-semibold text-azalea">Delete tournament</h2>
-        <input type="hidden" name="id" value={t.id} />
-        <label htmlFor="confirmName">Type “{t.name}” to permanently delete everything in it</label>
-        <input id="confirmName" name="confirmName" autoComplete="off" />
-        <SubmitButton className="btn-danger" pendingText="Deleting…">
-          Delete permanently
-        </SubmitButton>
+      <form action={deleteTournament}>
+        <Section title="Delete tournament" tone="danger" description="Removes every team, match and score in it. This can’t be undone.">
+          <input type="hidden" name="id" value={t.id} />
+          <Field>
+            <FieldLabel htmlFor="confirmName">Type “{t.name}” to confirm</FieldLabel>
+            <Input id="confirmName" name="confirmName" autoComplete="off" />
+          </Field>
+          <SubmitButton variant="destructive" className="self-start" pendingText="Deleting…">
+            Delete permanently
+          </SubmitButton>
+        </Section>
       </form>
     </div>
   );

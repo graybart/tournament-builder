@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { useLive } from "./LiveProvider";
 import { Empty, hrefs } from "./bits";
 import { FollowStar, NextLines, TeamChips, TeamSections } from "./TeamParts";
@@ -14,11 +15,11 @@ export function TeamView({ teamId }: { teamId: number }) {
   const div = view.divisionOfTeam(teamId);
   return (
     <div className="flex flex-col gap-4">
-      <div className="sticky top-14 z-20 -mx-4 border-b border-navy/10 bg-diploma/95 px-4 py-2 backdrop-blur">
+      <div className="sticky top-14 z-20 -mx-4 border-b bg-background/95 px-4 py-2.5 backdrop-blur">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-bold leading-tight">{t.name}</h1>
-            {t.club && <p className="text-sm text-navy/70">{t.club}</p>}
+            <h1 className="text-xl leading-tight font-bold tracking-tight">{t.name}</h1>
+            {t.club && <p className="text-sm text-muted-foreground">{t.club}</p>}
           </div>
           <FollowStar teamIds={[teamId]} label={t.name} />
         </div>
@@ -28,18 +29,22 @@ export function TeamView({ teamId }: { teamId: number }) {
         </div>
       </div>
       <TeamSections view={view} teamId={teamId} />
-      <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-darkgold">
+      <div className="flex flex-wrap gap-2">
         {pool && (
-          <Link prefetch={false} href={hrefs.pool(view, pool.id)} className="underline">
-            {pool.name} standings
-          </Link>
+          <Button asChild variant="outline" size="sm">
+            <Link prefetch={false} href={hrefs.pool(view, pool.id)}>
+              {pool.name} standings
+            </Link>
+          </Button>
         )}
         {div && (
-          <Link prefetch={false} href={hrefs.division(view, div.id)} className="underline">
-            {view.multi ? div.name : "Full schedule"}
-          </Link>
+          <Button asChild variant="outline" size="sm">
+            <Link prefetch={false} href={hrefs.division(view, div.id)}>
+              {view.multi ? div.name : "Full schedule"}
+            </Link>
+          </Button>
         )}
-      </nav>
+      </div>
     </div>
   );
 }

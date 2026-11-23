@@ -146,6 +146,19 @@ pnpm db:seed --divisions                   # two divisions: Men's (22 teams, Cou
   round is generated at a time once the previous round is final; odd counts get a bye (never twice for the
   same team). Brackets can be seeded from the Swiss standings.
 
+## Interface (shadcn/ui)
+
+The whole interface — public site and admin — is built from [shadcn/ui](https://ui.shadcn.com) components
+(Radix primitives styled with Tailwind) in `src/components/ui/`, themed in `src/app/globals.css` with Georgia
+Tech navy and gold. It follows the phone's or computer's light/dark setting automatically.
+
+- Colors are theme tokens (`bg-primary`, `text-muted-foreground`, `bg-gold-soft`, `bg-live`…), so changing a
+  value in `globals.css` restyles everything, in both light and dark.
+- `components.json` is set up, so on your own computer you can add more components with
+  `pnpm dlx shadcn@latest add <component>` (e.g. `tooltip`, `popover`).
+- Lists of choices that phones handle best (division, court, team pickers) use the native-select component;
+  confirmations use alert dialogs; quick results (schedule moves, manual standings) appear as toasts.
+
 ## How the public site works
 
 Laid out like Otto/AES, in Georgia Tech navy and gold, at `/<tournament-link-name>` (no login). A tab bar

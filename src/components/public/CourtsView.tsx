@@ -2,12 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, MonitorPlay } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { View } from "@/lib/publicView";
 import { formatTime, zonedDate } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useLive } from "./LiveProvider";
-import { Empty, MatchCard, MatchMenu, PageTitle, Segmented, hrefs, shortCourt, winnerSide } from "./bits";
-import { SearchIcon, TvIcon } from "./icons";
+import { Empty, MatchCard, MatchMenu, PageTitle, SectionLabel, hrefs, shortCourt, winnerSide } from "./bits";
+import { SearchBox } from "./TeamsView";
 
 const ROW_H = 100;
 const LABEL_W = 64;
@@ -73,79 +80,67 @@ export function GridView() {
       <h1 className="sr-only">Court grid</h1>
       <div className="flex flex-wrap items-center gap-2">
         {days.length > 1 && (
-          <label className="w-36">
-            <span className="sr-only">Day</span>
-            <select value={day} onChange={(e) => setDay(e.target.value)} className="min-h-10 text-sm">
-              {days.map((d) => (
-                <option key={d} value={d}>
-                  {new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`))}
-                </option>
-              ))}
-            </select>
-          </label>
+          <NativeSelect aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)} wrapperClassName="w-36" className="h-10 text-sm">
+            {days.map((d) => (
+              <NativeSelectOption key={d} value={d}>
+                {new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`))}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         )}
         {view.multi && (
-          <label className="w-36">
-            <span className="sr-only">Division</span>
-            <select value={div} onChange={(e) => setDiv(Number(e.target.value))} className="min-h-10 text-sm">
-              <option value={0}>All divisions</option>
-              {snap.divisions.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <NativeSelect aria-label="Division" value={div} onChange={(e) => setDiv(Number(e.target.value))} wrapperClassName="w-40" className="h-10 text-sm">
+            <NativeSelectOption value={0}>All divisions</NativeSelectOption>
+            {snap.divisions.map((d) => (
+              <NativeSelectOption key={d.id} value={d.id}>
+                {d.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         )}
-        <label className="relative min-w-40 flex-1">
-          <span className="sr-only">Find a team</span>
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-navy/45" />
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a team" className="min-h-10 rounded-full border-navy/20 pl-9 text-sm" />
-        </label>
-        <div className="w-36">
-          <Segmented
-            size="sm"
-            label="Zoom"
-            value={zoom}
-            onChange={setZoom}
-            options={[
-              { value: 15, label: "15 min" },
-              { value: 45, label: "45 min" },
-            ]}
-          />
+        <div className="min-w-40 flex-1">
+          <SearchBox value={q} onChange={setQ} placeholder="Find a team" label="Find a team" />
         </div>
+        <ToggleGroup type="single" variant="outline" size="sm" value={String(zoom)} onValueChange={(v) => v && setZoom(Number(v) as 15 | 45)} aria-label="Zoom">
+          <ToggleGroupItem value="15" className="px-3">
+            15 min
+          </ToggleGroupItem>
+          <ToggleGroupItem value="45" className="px-3">
+            45 min
+          </ToggleGroupItem>
+        </ToggleGroup>
       </div>
 
       {!dayMatches.length ? (
         <Empty>No matches scheduled{div ? " for this division" : ""} on this day.</Empty>
       ) : (
-        <div ref={scroller} className="-mx-4 overflow-x-auto overscroll-x-contain border-y border-navy/12 bg-white sm:mx-0 sm:rounded-xl sm:border">
+        <div ref={scroller} className="-mx-4 overflow-x-auto overscroll-x-contain border-y bg-card shadow-xs sm:mx-0 sm:rounded-xl sm:border">
           <div className="relative" style={{ width: LABEL_W + width + 8, height: HEADER_H + courts.length * ROW_H }}>
             {/* time header */}
-            <div className="sticky top-0 z-10 flex h-7 border-b border-navy/12 bg-white" style={{ marginLeft: LABEL_W }}>
+            <div className="sticky top-0 z-10 flex h-7 border-b bg-card" style={{ marginLeft: LABEL_W }}>
               {ticks.map((t) => (
-                <span key={t} className="absolute top-1.5 -translate-x-1/2 text-[11px] font-semibold whitespace-nowrap text-navy/60" style={{ left: LABEL_W + ((t - t0) / MIN) * pxPerMin }}>
+                <span key={t} className="absolute top-1.5 -translate-x-1/2 text-[11px] font-semibold whitespace-nowrap text-muted-foreground" style={{ left: LABEL_W + ((t - t0) / MIN) * pxPerMin }}>
                   {formatTime(new Date(t), view.tz).replace(" AM", "a").replace(" PM", "p")}
                 </span>
               ))}
             </div>
             {/* column lines */}
             {ticks.map((t) => (
-              <span key={t} aria-hidden className="absolute bottom-0 border-l border-dashed border-navy/10" style={{ left: LABEL_W + ((t - t0) / MIN) * pxPerMin, top: HEADER_H }} />
+              <span key={t} aria-hidden className="absolute bottom-0 border-l border-dashed" style={{ left: LABEL_W + ((t - t0) / MIN) * pxPerMin, top: HEADER_H }} />
             ))}
             {nowX !== null && (
-              <span aria-hidden className="absolute bottom-0 z-[5] w-0.5 bg-azalea" style={{ left: LABEL_W + nowX, top: HEADER_H - 4 }} title="Now" />
+              <span aria-hidden className="absolute bottom-0 z-[5] w-0.5 bg-live" style={{ left: LABEL_W + nowX, top: HEADER_H - 4 }} title="Now" />
             )}
             {courts.map((c, i) => (
-              <div key={c.id} className="absolute inset-x-0 border-b border-navy/8" style={{ top: HEADER_H + i * ROW_H, height: ROW_H }}>
+              <div key={c.id} className="absolute inset-x-0 border-b" style={{ top: HEADER_H + i * ROW_H, height: ROW_H }}>
                 <Link
                   prefetch={false}
                   href={hrefs.court(view, c.id)}
-                  className="sticky left-0 z-[6] flex h-full flex-col items-center justify-center gap-0.5 border-r border-navy/12 bg-diploma text-center text-xs font-bold"
+                  className="sticky left-0 z-[6] flex h-full flex-col items-center justify-center gap-0.5 border-r bg-muted text-center text-xs font-bold hover:bg-accent"
                   style={{ width: LABEL_W }}
                 >
                   {shortCourt(c.name)}
-                  {c.stream && <TvIcon className="size-3.5 text-bright-blue" />}
+                  {c.stream && <MonitorPlay className="size-3.5 text-link" />}
                 </Link>
                 {dayMatches
                   .filter((m) => m.courtId === c.id)
@@ -167,23 +162,21 @@ export function GridView() {
           </div>
         </div>
       )}
-      <p className="text-xs text-navy/60">Times with ~ are estimates and move as courts run early or late. Tap a court for its full list.</p>
+      <p className="text-xs text-muted-foreground">Times with ~ are estimates and move as courts run early or late. Tap a court for its full list.</p>
     </div>
   );
 }
 
 function GridCard({ view, m, dim, found, compact }: { view: View; m: SnapMatch; dim: boolean; found: boolean; compact: boolean }) {
-  const w = winnerSide(view, m);
+  const w = winnerSide(m);
   const stream = view.streamOf(m);
-  const tone =
-    m.status === "live" ? "border-azalea bg-azalea/[0.06]" : m.status === "final" ? "border-navy/15 bg-navy/[0.03]" : "border-navy/20 bg-white";
-  const label = `${view.multi ? `${view.divisionCode(view.stageById.get(m.stageId)?.divisionId)} ` : ""}${m.poolId ? (view.poolById.get(m.poolId)?.name.replace(/^Pool /, "P") ?? "") : view.stageById.get(m.stageId)?.name ?? ""}`;
+  const label = `${view.multi ? `${view.divisionCode(view.stageById.get(m.stageId)?.divisionId)} ` : ""}${m.poolId ? (view.poolById.get(m.poolId)?.name.replace(/^Pool /, "P") ?? "") : (view.stageById.get(m.stageId)?.name ?? "")}`;
   const line = (side: "a" | "b") => {
     const { name, placeholder } = view.slotName(m, side);
     const won = m.sets.filter((x) => (side === "a" ? x.a > x.b : x.b > x.a)).length;
     return (
-      <span className={"flex items-center gap-1 " + (w === side ? "font-bold" : "")}>
-        <span className={"min-w-0 flex-1 truncate " + (placeholder ? "italic text-navy/55" : "")}>{name}</span>
+      <span className={cn("flex items-center gap-1", w === side && "font-bold")}>
+        <span className={cn("min-w-0 flex-1 truncate", placeholder && "text-muted-foreground italic")}>{name}</span>
         {m.sets.length > 0 && <span className="tabular-nums">{won}</span>}
       </span>
     );
@@ -191,25 +184,34 @@ function GridCard({ view, m, dim, found, compact }: { view: View; m: SnapMatch; 
   const end = view.endOf(m);
   return (
     <article
-      className={`flex h-full flex-col rounded-md border-2 px-1.5 py-1 text-xs shadow-sm transition-opacity ${tone} ${dim ? "opacity-30" : ""} ${found ? "ring-2 ring-gold" : ""}`}
+      className={cn(
+        "flex h-full flex-col rounded-lg border-2 px-1.5 py-1 text-xs shadow-xs transition-opacity",
+        m.status === "live" ? "border-live bg-live/5" : m.status === "final" ? "border-border bg-muted/70" : "border-input bg-card",
+        dim && "opacity-30",
+        found && "ring-2 ring-gold",
+      )}
       aria-label={`Match ${m.number}`}
     >
       <span className="flex items-center gap-1">
         <span className="font-bold">M{m.number}</span>
-        {!compact && <span className="min-w-0 flex-1 truncate text-navy/60">{label}</span>}
+        {!compact && <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>}
         {compact && <span className="flex-1" />}
-        {m.status === "live" && <span className="rounded bg-azalea px-1 text-[10px] font-bold text-white">LIVE</span>}
+        {m.status === "live" && (
+          <Badge variant="live" className="px-1 py-0 text-[10px]">
+            LIVE
+          </Badge>
+        )}
         {stream && (
-          <a href={stream} target="_blank" rel="noopener noreferrer" aria-label={`Stream match ${m.number}`} className="text-bright-blue">
-            <TvIcon className="size-3.5" />
+          <a href={stream} target="_blank" rel="noopener noreferrer" aria-label={`Stream match ${m.number}`} className="text-link">
+            <MonitorPlay className="size-3.5" />
           </a>
         )}
-        <MatchMenu view={view} m={m} />
+        <MatchMenu view={view} m={m} className="size-6" />
       </span>
       {line("a")}
       {line("b")}
       {!compact && (
-        <span className="mt-auto truncate text-[10px] text-navy/55">
+        <span className="mt-auto truncate text-[10px] text-muted-foreground">
           {m.status === "final" ? "Final" : m.status === "live" ? "Playing" : `${view.isEstimate(m) ? "~" : ""}${formatTime(view.startOf(m), view.tz)}`}
           {end && m.status !== "final" ? ` – ${formatTime(end, view.tz)}` : ""}
         </span>
@@ -233,9 +235,11 @@ export function CourtView({ courtId }: { courtId: number }) {
         sub={`${upcoming.length + (now ? 1 : 0)} to play · ${done.length} final`}
         right={
           court.stream ? (
-            <a href={court.stream} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-sm">
-              <TvIcon className="size-4" /> Watch
-            </a>
+            <Button asChild variant="outline" size="sm">
+              <a href={court.stream} target="_blank" rel="noopener noreferrer">
+                <MonitorPlay /> Watch
+              </a>
+            </Button>
           ) : undefined
         }
       >
@@ -243,30 +247,28 @@ export function CourtView({ courtId }: { courtId: number }) {
       </PageTitle>
       {now && (
         <section aria-labelledby="cn" className="flex flex-col gap-2">
-          <h2 id="cn" className="text-sm font-bold uppercase tracking-wide text-navy/65">
-            {now.status === "live" ? "On court now" : "Up next"}
-          </h2>
+          <SectionLabel id="cn">{now.status === "live" ? "On court now" : "Up next"}</SectionLabel>
           <MatchCard view={view} m={now} showCourt={false} />
         </section>
       )}
       <section aria-labelledby="cu" className="flex flex-col gap-2">
-        <h2 id="cu" className="text-sm font-bold uppercase tracking-wide text-navy/65">
-          Coming up
-        </h2>
+        <SectionLabel id="cu">Coming up</SectionLabel>
         {upcoming.length ? upcoming.map((m) => <MatchCard key={m.id} view={view} m={m} showCourt={false} />) : <Empty>Nothing else scheduled on this court.</Empty>}
       </section>
       {done.length > 0 && (
-        <details>
-          <summary className="flex min-h-12 cursor-pointer items-center text-sm font-bold uppercase tracking-wide text-navy/65">Completed ({done.length})</summary>
-          <div className="mt-2 flex flex-col gap-2">
+        <Collapsible>
+          <CollapsibleTrigger className="group flex min-h-11 items-center gap-1 text-xs font-bold tracking-wider text-muted-foreground uppercase">
+            Completed ({done.length}) <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-2 flex flex-col gap-2">
             {done
               .slice()
               .reverse()
               .map((m) => (
                 <MatchCard key={m.id} view={view} m={m} showCourt={false} />
               ))}
-          </div>
-        </details>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </div>
   );

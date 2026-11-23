@@ -6,7 +6,7 @@ export default async function NewTournamentPage({ searchParams }: { searchParams
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="mb-4 text-2xl font-bold">New tournament</h1>
+      <h1 className="mb-4 text-2xl font-bold tracking-tight">New tournament</h1>
       <Flash ok={sp.ok} error={sp.error} />
       <NewTournamentForm today={today} />
     </div>

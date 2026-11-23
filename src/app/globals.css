@@ -1,90 +1,130 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
-/* Georgia Tech brand palette (brand.gatech.edu/our-look/colors).
-   Gold (#B39051) fails contrast as text on white — use darkgold for text. */
-@theme {
-  --color-navy: #051e39;
-  --color-navy-mid: #003d69;
-  --color-bright-blue: #004c97;
-  --color-gold: #b39051;
-  --color-darkgold: #8f713d;
-  --color-lightgold: #debd88;
-  --color-diploma: #f9f6e5;
-  --color-buzz: #eaaa00;
-  --color-azalea: #d90368;
-  --color-lawn: #066034;
-  --color-campanile: #048a81;
+/* Dark mode follows the phone/computer setting. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
 
-  /* System fonts: zero download, which matters on venue wifi. */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
+/*
+ * shadcn/ui theme tokens, set to Georgia Tech colors (brand.gatech.edu/our-look/colors):
+ * Navy #051E39, Gold #B39051, Light Gold #DEBD88, Bright Blue #004C97, Azalea #D90368,
+ * Lawn #066034, Buzz #EAAA00. Gold fails contrast as text on white, so text uses gold-ink.
+ */
+:root {
+  --radius: 0.75rem;
+  --background: #f6f6f3;
+  --foreground: #051e39;
+  --card: #ffffff;
+  --card-foreground: #051e39;
+  --popover: #ffffff;
+  --popover-foreground: #051e39;
+  --primary: #051e39;
+  --primary-foreground: #ffffff;
+  --secondary: #ebedf1;
+  --secondary-foreground: #051e39;
+  --muted: #eef0f3;
+  --muted-foreground: #4d5d70;
+  --accent: #f4ecdc;
+  --accent-foreground: #051e39;
+  --destructive: #c4035e;
+  --border: #dfe2e7;
+  --input: #cfd4dc;
+  --ring: #004c97;
+
+  /* Brand extras */
+  --gold: #b39051;
+  --gold-soft: #f1e4c8;
+  --gold-ink: #7a5f30;
+  --link: #004c97;
+  --live: #d90368;
+  --live-foreground: #ffffff;
+  --success: #066034;
+  --success-foreground: #ffffff;
+  --warning: #eaaa00;
+  --warning-foreground: #051e39;
+  --header: #051e39;
+  --header-foreground: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #07121f;
+    --foreground: #e6ebf1;
+    --card: #0d1b2d;
+    --card-foreground: #e6ebf1;
+    --popover: #10213a;
+    --popover-foreground: #e6ebf1;
+    --primary: #debd88;
+    --primary-foreground: #051e39;
+    --secondary: #182a42;
+    --secondary-foreground: #e6ebf1;
+    --muted: #15263c;
+    --muted-foreground: #9fb1c5;
+    --accent: #2b2a24;
+    --accent-foreground: #f1e4c8;
+    --destructive: #ff5ca0;
+    --border: #1f3350;
+    --input: #2b4263;
+    --ring: #7fb2ec;
+
+    --gold: #debd88;
+    --gold-soft: #3a3020;
+    --gold-ink: #e7cd9f;
+    --link: #8ec0f5;
+    --live: #ff3d8f;
+    --success: #34b27a;
+    --success-foreground: #04150c;
+    --warning: #f4c03c;
+    --header: #030b15;
+  }
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-gold-ink: var(--gold-ink);
+  --color-link: var(--link);
+  --color-live: var(--live);
+  --color-live-foreground: var(--live-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-header: var(--header);
+  --color-header-foreground: var(--header-foreground);
 }
 
 @layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
   html {
     -webkit-text-size-adjust: 100%;
+    color-scheme: light dark;
   }
   body {
-    @apply bg-diploma text-navy antialiased;
-  }
-  :focus-visible {
-    outline: 3px solid var(--color-bright-blue);
-    outline-offset: 2px;
-  }
-  input,
-  select,
-  textarea {
-    @apply rounded-lg border-2 border-navy/20 bg-white px-3 text-base text-navy;
-  }
-  input:not([type="checkbox"]):not([type="radio"]),
-  select {
-    @apply min-h-12 w-full min-w-0;
-  }
-  textarea {
-    @apply w-full min-w-0;
-  }
-  textarea {
-    @apply py-2;
-  }
-  input:focus,
-  select:focus,
-  textarea:focus {
-    @apply border-bright-blue outline-none;
-  }
-  label {
-    @apply font-medium;
+    @apply bg-background text-foreground antialiased;
   }
 }
-
-/* Reusable component classes (Tailwind v4 needs @utility to make them @apply-able). */
-@utility btn {
-    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 font-semibold transition-colors disabled:opacity-50;
-  }
-
-@utility btn-primary {
-    @apply btn bg-navy text-white hover:bg-navy-mid;
-  }
-
-@utility btn-secondary {
-    @apply btn border-2 border-navy/25 bg-white text-navy hover:border-navy/60;
-  }
-
-@utility btn-danger {
-    @apply btn border-2 border-azalea bg-white text-azalea hover:bg-azalea/5;
-  }
-
-@utility btn-sm {
-    @apply min-h-10 px-3 text-sm;
-  }
-
-@utility card {
-    @apply rounded-xl border border-navy/12 bg-white p-4 shadow-sm;
-  }
-
-@utility field {
-    @apply flex flex-col gap-1;
-  }
-
-@utility hint {
-    @apply text-sm text-navy/70;
-  }

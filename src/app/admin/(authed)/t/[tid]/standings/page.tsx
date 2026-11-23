@@ -6,6 +6,10 @@ import { poolStandings } from "@/lib/poolStandings";
 import { StandingsTable } from "@/components/StandingsTable";
 import { TIEBREAKER_LABELS, defaultTiebreakers, type PoolStageConfig } from "@/engine/types";
 import { OverrideEditor } from "./OverrideEditor";
+import { TriangleAlert } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +19,7 @@ export default async function StandingsPage({ params }: { params: Promise<{ tid:
   const data = await getPoolStageData(tid, dctx.current?.id);
   if (!data) notFound();
   const { tournament: t, stage } = data;
-  if (!stage) return <p className="card">No pool stage.</p>;
+  if (!stage) return <Card className="items-center p-8 text-muted-foreground">No pool stage.</Card>;
   const name = new Map(data.teams.map((x) => [x.id, x.name]));
   const nameOf = (id: number) => name.get(id) ?? "?";
   const all = poolStandings(stage, data.pools, data.members, data.matches, nameOf);
@@ -25,39 +29,40 @@ export default async function StandingsPage({ params }: { params: Promise<{ tid:
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="hint">
+      <p className="text-sm text-muted-foreground">
         Tiebreakers in order: {tbs.map((k) => TIEBREAKER_LABELS[k]).join(" → ")}.{" "}
-        <Link href={`/admin/t/${t.id}`} className="font-medium text-darkgold underline">
+        <Link href={`/admin/t/${t.id}`} className="font-semibold text-link underline-offset-2 hover:underline">
           Change
         </Link>
         {showSplits && " Splits count as half a win."} * = still tied after every tiebreaker.
       </p>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {all.map(({ pool, rows, completed, total, overridden }) => (
-          <section key={pool.id} className="card flex flex-col gap-3" aria-labelledby={`p-${pool.id}`}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id={`p-${pool.id}`} className="text-lg font-semibold">
+          <Card key={pool.id} aria-labelledby={`p-${pool.id}`} role="region">
+            <CardHeader>
+              <CardTitle id={`p-${pool.id}`} className="text-lg">
                 {pool.name}
-              </h2>
-              <span className="hint">
+              </CardTitle>
+              <CardDescription>
                 {completed}/{total} matches final
-                {overridden && <span className="ml-2 rounded bg-bright-blue px-2 py-0.5 text-xs font-bold text-white">Manual order</span>}
-              </span>
-            </div>
-            {rows.some((r) => r.unresolved) && (
-              <p className="rounded-md border-2 border-buzz bg-buzz/10 px-3 py-2 text-sm font-medium">
-                Unbreakable tie — set the order by hand before seeding brackets.
-              </p>
-            )}
-            <StandingsTable rows={rows} nameOf={nameOf} caption={`${pool.name} standings`} showSplits={showSplits} />
-            <OverrideEditor
-              tid={t.id}
-              poolId={pool.id}
-              poolName={pool.name}
-              teams={rows.map((r) => ({ id: r.teamId, name: nameOf(r.teamId) }))}
-              overridden={overridden}
-            />
-          </section>
+              </CardDescription>
+              {overridden && (
+                <CardAction>
+                  <Badge className="bg-link text-white">Manual order</Badge>
+                </CardAction>
+              )}
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {rows.some((r) => r.unresolved) && (
+                <Alert variant="warning">
+                  <TriangleAlert />
+                  <AlertDescription className="text-foreground">Unbreakable tie — set the order by hand before seeding brackets.</AlertDescription>
+                </Alert>
+              )}
+              <StandingsTable rows={rows} nameOf={nameOf} caption={`${pool.name} standings`} showSplits={showSplits} />
+              <OverrideEditor tid={t.id} poolId={pool.id} poolName={pool.name} teams={rows.map((r) => ({ id: r.teamId, name: nameOf(r.teamId) }))} overridden={overridden} />
+            </CardContent>
+          </Card>
         ))}
       </div>
     </div>

@@ -4,6 +4,7 @@ import { divisionCode, getDivisionContext } from "@/lib/division";
 import { formatSets } from "@/engine/score";
 import { formatTime } from "@/lib/time";
 import { ScoresList, type ListMatch } from "./ScoresList";
+import { Card } from "@/components/ui/card";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
     }));
 
   if (list.length === 0) {
-    return <p className="card">No matches yet. Generate the pool schedule on the Schedule tab first.</p>;
+    return <Card className="items-center p-8 text-center text-muted-foreground">No matches yet. Generate the pool schedule on the Schedule tab first.</Card>;
   }
   return (
     <div className="mx-auto max-w-xl">

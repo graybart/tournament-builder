@@ -2,6 +2,11 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getAuditLog, getScheduleView } from "@/db/queries";
 import { formatSets } from "@/engine/score";
+import { ArrowRight } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 export const dynamic = "force-dynamic";
 
@@ -24,35 +29,39 @@ export default async function AuditPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold">Score edit log{matchId && log[0] ? ` · M${log[0].number}` : ""}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold">Score edit log{matchId && log[0] ? ` · M${log[0].number}` : ""}</h2>
         {matchId && (
-          <Link href={`/admin/t/${tid}/audit`} className="text-sm font-medium text-darkgold underline">
-            Show all matches
-          </Link>
+          <Button asChild variant="link" size="sm">
+            <Link href={`/admin/t/${tid}/audit`}>Show all matches</Link>
+          </Button>
         )}
       </div>
       {log.length === 0 ? (
-        <p className="card">No score changes yet.</p>
+        <Card className="items-center p-8 text-muted-foreground">No score changes yet.</Card>
       ) : (
         <ol className="flex flex-col gap-2">
           {log.map(({ a, number, teamAId, teamBId }) => {
             const correction = a.before.status === "final" && a.after.sets.length > 0;
             return (
-              <li key={a.id} className={"card flex flex-col gap-1 " + (correction ? "border-buzz" : "")}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                  <Link href={`/admin/t/${tid}/scores/${a.matchId}`} className="font-bold underline-offset-2 hover:underline">
-                    M{number}: {teamAId ? name.get(teamAId) : "TBD"} vs {teamBId ? name.get(teamBId) : "TBD"}
-                  </Link>
-                  <span className="text-navy/70">
-                    {fmt.format(a.at)} · {a.actor}
-                  </span>
-                </div>
-                <div className="text-sm">
-                  <span className="text-navy/70">{desc(a.before)}</span> → <strong>{desc(a.after)}</strong>
-                  {correction && <span className="ml-2 rounded bg-buzz px-2 text-xs font-bold uppercase">Correction</span>}
-                </div>
-                {a.reason && <div className="text-sm italic">“{a.reason}”</div>}
+              <li key={a.id}>
+                <Card className={cn("gap-1 px-4 py-3", correction && "border-warning")}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                    <Link href={`/admin/t/${tid}/scores/${a.matchId}`} className="font-bold underline-offset-2 hover:underline">
+                      M{number}: {teamAId ? name.get(teamAId) : "TBD"} vs {teamBId ? name.get(teamBId) : "TBD"}
+                    </Link>
+                    <span className="text-muted-foreground">
+                      {fmt.format(a.at)} · {a.actor}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 text-sm">
+                    <span className="text-muted-foreground">{desc(a.before)}</span>
+                    <ArrowRight className="size-3.5 text-muted-foreground" />
+                    <strong>{desc(a.after)}</strong>
+                    {correction && <Badge variant="warning">CORRECTION</Badge>}
+                  </div>
+                  {a.reason && <div className="text-sm italic">“{a.reason}”</div>}
+                </Card>
               </li>
             );
           })}

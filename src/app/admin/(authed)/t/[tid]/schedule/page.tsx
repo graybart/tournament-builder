@@ -10,6 +10,12 @@ import { defaultStageStart } from "@/db/schedule";
 import { formatTime, utcToZonedInput, zonedDate } from "@/lib/time";
 import { ScheduleBoard, type BoardMatch } from "./ScheduleBoard";
 import { clearScheduleForm, generateScheduleForm, renumberForm, setStageStartForm } from "./actions";
+import { ChevronDown, CircleCheck, CircleX, ListOrdered, TriangleAlert } from "lucide-react";
+import { CheckItem, Section } from "@/components/admin/bits";
+import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 export const dynamic = "force-dynamic";
 
@@ -129,53 +135,53 @@ export default async function SchedulePage({
       <input type="hidden" name="tid" value={t.id} />
       <input type="hidden" name="stageId" value={poolStage.id} />
       {division && <input type="hidden" name="div" value={division.id} />}
-      <div className="field min-w-56 flex-1">
-        <label htmlFor="startsAt">{multi && division ? `${division.name} pool play starts` : "Pool play starts"}</label>
-        <input id="startsAt" name="startsAt" type="datetime-local" defaultValue={startValue} required />
-      </div>
-      <SubmitButton className="btn-secondary">Save start time</SubmitButton>
+      <Field className="min-w-56 flex-1">
+        <FieldLabel htmlFor="startsAt">{multi && division ? `${division.name} pool play starts` : "Pool play starts"}</FieldLabel>
+        <Input id="startsAt" name="startsAt" type="datetime-local" defaultValue={startValue} required />
+      </Field>
+      <SubmitButton variant="outline">Save start time</SubmitButton>
     </form>
   ) : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <Flash ok={sp.ok} error={sp.error} />
 
-      <section className="card flex flex-col gap-4">
-        <h2 className="text-lg font-semibold">
-          {multi && division ? `${division.name} pool schedule` : "Pool schedule"}
-          {poolMatches.length > 0 && <span className="ml-2 text-sm font-normal text-navy/70">{poolMatches.length} matches</span>}
-        </h2>
-        {poolMatches.length === 0 && (
+      <Section
+        title={
           <>
-            <p>
-              Creates every round-robin match for each pool, puts each pool on its own court (extra pools follow on the
-              least-busy courts), orders matches so teams get rest, and assigns work teams. You can move anything afterward.
-            </p>
-            <p className="hint">
-              {divisionPools.length} pools · about {t.settings.defaultMatchMinutes} min per match. Pool membership locks once the
-              schedule exists.
-              {multi && " Courts already used by another division’s pool play get these matches after theirs."}
-            </p>
+            {multi && division ? `${division.name} pool schedule` : "Pool schedule"}
+            {poolMatches.length > 0 && (
+              <Badge variant="secondary" className="ml-2 align-middle">
+                {poolMatches.length} matches
+              </Badge>
+            )}
           </>
-        )}
+        }
+        description={
+          poolMatches.length === 0 ? (
+            <>
+              Creates every round-robin match for each pool, puts each pool on its own court (extra pools follow on the least-busy courts), orders matches so teams get rest, and assigns work teams. You
+              can move anything afterward. {divisionPools.length} pools · about {t.settings.defaultMatchMinutes} min per match. Pool membership locks once the schedule exists.
+              {multi && " Courts already used by another division’s pool play get these matches after theirs."}
+            </>
+          ) : undefined
+        }
+      >
         {StartForm}
         {poolMatches.length === 0 ? (
           <form action={generateScheduleForm} className="flex flex-col gap-3">
             <input type="hidden" name="tid" value={t.id} />
             {division && <input type="hidden" name="div" value={division.id} />}
-            <fieldset>
-              <legend className="font-medium">Courts to use</legend>
-              <div className="mt-1 flex flex-wrap gap-x-4">
+            <FieldSet className="gap-2">
+              <FieldLegend className="mb-0 text-sm">Courts to use</FieldLegend>
+              <div className="flex flex-wrap gap-2">
                 {courts.map((c) => (
-                  <label key={c.id} className="flex min-h-10 items-center gap-2 text-sm">
-                    <input type="checkbox" name="courtIds" value={c.id} defaultChecked={defaultCourts.includes(c.id)} className="size-5" />
-                    {c.name}
-                  </label>
+                  <CheckItem key={c.id} id={`gen-court-${c.id}`} name="courtIds" value={c.id} label={c.name} defaultChecked={defaultCourts.includes(c.id)} />
                 ))}
               </div>
-            </fieldset>
-            <SubmitButton pendingText="Generating…">
+            </FieldSet>
+            <SubmitButton size="lg" className="self-start" pendingText="Generating…">
               {multi && division ? `Generate ${divisionCode(division)} pool schedule` : "Generate pool schedule"}
             </SubmitButton>
           </form>
@@ -183,61 +189,64 @@ export default async function SchedulePage({
           <div className="flex flex-wrap gap-2">
             <form action={renumberForm}>
               <input type="hidden" name="tid" value={t.id} />
-              <SubmitButton className="btn-secondary btn-sm" pendingText="Renumbering…">
-                Renumber matches by time
+              <SubmitButton variant="outline" size="sm" pendingText="Renumbering…">
+                <ListOrdered /> Renumber matches by time
               </SubmitButton>
             </form>
             <form action={clearScheduleForm}>
               <input type="hidden" name="tid" value={t.id} />
               {division && <input type="hidden" name="div" value={division.id} />}
               <SubmitButton
-                className="btn-danger btn-sm"
+                variant="outline-destructive"
+                size="sm"
                 pendingText="Clearing…"
                 confirm="Delete every pool match in this division? Only possible before any scores are entered."
+                confirmLabel="Clear schedule"
               >
                 {multi && division ? `Clear ${divisionCode(division)} pool schedule` : "Clear pool schedule"}
               </SubmitButton>
             </form>
           </div>
         )}
-      </section>
+      </Section>
 
       {matches.length > 0 && (
         <>
-          <section aria-labelledby="conflicts-h" className="card flex flex-col gap-2">
-            <h2 id="conflicts-h" className="text-lg font-semibold">
-              Conflicts
-            </h2>
+          <Section id="conflicts-h" title="Conflicts">
             {errors.length === 0 && warnings.length === 0 ? (
-              <p className="font-medium text-lawn">✓ No double-bookings or rest problems.</p>
+              <p className="flex items-center gap-2 font-medium text-success">
+                <CircleCheck className="size-4" /> No double-bookings or rest problems.
+              </p>
             ) : (
               <ul className="flex flex-col gap-1">
                 {[...errors, ...warnings].map((c, i) => (
                   <li key={i}>
                     <a
                       href={`#m-${c.matchIds[0]}`}
-                      className={"font-medium underline-offset-2 hover:underline " + (c.severity === "error" ? "text-azalea" : "text-darkgold")}
+                      className={"flex items-start gap-2 font-medium underline-offset-2 hover:underline " + (c.severity === "error" ? "text-destructive" : "text-gold-ink")}
                     >
-                      {c.severity === "error" ? "✖" : "⚠"} {c.message}
+                      {c.severity === "error" ? <CircleX className="mt-0.5 size-4 shrink-0" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0" />} {c.message}
                     </a>
                   </li>
                 ))}
               </ul>
             )}
             {infos.length > 0 && (
-              <details>
-                <summary className="flex min-h-10 cursor-pointer items-center text-sm text-navy/70">
-                  {infos.length} back-to-back match{infos.length === 1 ? "" : "es"} on the same court (normal in 3- and 4-team
-                  pools)
-                </summary>
-                <ul className="mt-1 text-sm text-navy/70">
-                  {infos.map((c, i) => (
-                    <li key={i}>{c.message}</li>
-                  ))}
-                </ul>
-              </details>
+              <Collapsible>
+                <CollapsibleTrigger className="group flex min-h-9 items-center gap-1 text-left text-sm text-muted-foreground">
+                  {infos.length} back-to-back match{infos.length === 1 ? "" : "es"} on the same court (normal in 3- and 4-team pools)
+                  <ChevronDown className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <ul className="mt-1 text-sm text-muted-foreground">
+                    {infos.map((c, i) => (
+                      <li key={i}>{c.message}</li>
+                    ))}
+                  </ul>
+                </CollapsibleContent>
+              </Collapsible>
             )}
-          </section>
+          </Section>
 
           <ScheduleBoard
             tid={t.id}

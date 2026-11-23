@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { ExternalLink } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { notFound } from "next/navigation";
 import { getTournament } from "@/db/queries";
 import { AdminTabs } from "@/components/AdminTabs";
@@ -28,18 +31,20 @@ export default async function TournamentLayout({
     : [];
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="min-w-0 flex-1 text-2xl font-bold leading-tight">{t.name}</h1>
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="min-w-0 flex-1 text-2xl leading-tight font-bold tracking-tight">{t.name}</h1>
         {t.isActive ? (
-          <span className="rounded-full bg-lawn px-3 py-1 text-xs font-bold text-white">ACTIVE</span>
+          <Badge variant="success">ACTIVE</Badge>
         ) : (
-          <Link href="/admin" className="text-sm font-medium text-darkgold underline">
-            Not active on public site
-          </Link>
+          <Button asChild variant="link" size="sm" className="px-0">
+            <Link href="/admin">Not active on public site</Link>
+          </Button>
         )}
-        <Link href={`/${t.slug}`} target="_blank" className="text-sm font-semibold text-darkgold underline">
-          Public site ↗
-        </Link>
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/${t.slug}`} target="_blank">
+            Public site <ExternalLink />
+          </Link>
+        </Button>
       </div>
       <AdminTabs tid={t.id} />
       {ctx.multi && ctx.divisions.length > 0 && (

@@ -2,6 +2,25 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState, useTransition } from "react";
+import { ArrowRight, CircleCheck, CircleX, Loader2, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { matchResult, setTarget, validateSets } from "@/engine/score";
 import type { MatchFormat, SetScore } from "@/engine/types";
 import { saveScoreAction, type SaveResult } from "../actions";
@@ -83,7 +102,6 @@ export function ScoreForm({ tid, match, format }: Props) {
   };
 
   const clearAll = () => {
-    if (!window.confirm("Clear every score on this match and set it back to scheduled?")) return;
     setRows(rows.map(() => ({ a: "", b: "" })));
     start(async () => {
       const res = await saveScoreAction(tid, match.id, { sets: [], status: "scheduled", expectedVersion: version, reason });
@@ -113,146 +131,166 @@ export function ScoreForm({ tid, match, format }: Props) {
           ? `Split ${r.setsA}–${r.setsB} (points ${r.pointsA}–${r.pointsB})`
           : `Sets ${r.setsA}–${r.setsB}`;
 
-  const statusPill = (s: Status) =>
-    s === "live" ? "bg-azalea text-white" : s === "final" ? "bg-lawn text-white" : "bg-navy/10 text-navy";
-
   return (
     <div className="flex flex-col gap-4">
-      <div className="card flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2 text-sm">
+      <Card className="gap-1 px-4">
+        <div className="flex items-center justify-between gap-2">
           <span className="font-bold">
             M{match.number} · {match.court}
           </span>
-          <span className={"rounded-full px-3 py-0.5 text-xs font-bold uppercase " + statusPill(status)}>{status}</span>
+          <Badge variant={status === "live" ? "live" : status === "final" ? "success" : "secondary"}>{status.toUpperCase()}</Badge>
         </div>
-        <div className="text-sm text-navy/70">
+        <div className="text-sm text-muted-foreground">
           {match.label} · {match.time}
           {match.work ? ` · Work: ${match.work}` : ""}
         </div>
-        <div className="text-sm text-navy/70">
-          {format.mode === "fixed_sets" ? `${format.sets} sets` : `Best of ${format.sets}`} to {format.targets.join("/")}, win by{" "}
-          {format.winBy}
+        <div className="text-sm text-muted-foreground">
+          {format.mode === "fixed_sets" ? `${format.sets} sets` : `Best of ${format.sets}`} to {format.targets.join("/")}, win by {format.winBy}
         </div>
-      </div>
+      </Card>
 
-      <form
-        className="card flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit("final");
-        }}
-      >
-        <div className="grid grid-cols-[1fr_5rem_5rem] items-end gap-x-3 gap-y-3">
-          <span />
-          <span className="text-center text-sm font-bold leading-tight" id="teamA-h">
-            {match.teamA}
-          </span>
-          <span className="text-center text-sm font-bold leading-tight" id="teamB-h">
-            {match.teamB}
-          </span>
-          {rows.map((row, i) => (
-            <div key={i} className="contents">
-              <label className="text-sm font-semibold" htmlFor={`s${i}a`}>
-                Set {i + 1}
-                <span className="block font-normal text-navy/60">
-                  to {setTarget(format, i)}
-                  {format.mode === "best_of" && i >= Math.floor(format.sets / 2) + 1 ? " (if needed)" : ""}
-                </span>
-              </label>
-              {(["a", "b"] as const).map((side) => (
-                <input
-                  key={side}
-                  id={`s${i}${side}`}
-                  ref={(el) => {
-                    inputs.current[i * 2 + (side === "a" ? 0 : 1)] = el;
-                  }}
-                  aria-label={`Set ${i + 1}, ${side === "a" ? match.teamA : match.teamB}`}
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  autoComplete="off"
-                  value={row[side]}
-                  onChange={(e) => onChange(i, side, e.target.value)}
-                  onFocus={(e) => e.target.select()}
-                  className="!min-h-16 text-center text-3xl font-bold tabular-nums"
-                />
+      <Card>
+        <CardContent>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit("final");
+            }}
+          >
+            <div className="grid grid-cols-[1fr_5.5rem_5.5rem] items-end gap-x-3 gap-y-3">
+              <span />
+              <span className="text-center text-sm leading-tight font-bold" id="teamA-h">
+                {match.teamA}
+              </span>
+              <span className="text-center text-sm leading-tight font-bold" id="teamB-h">
+                {match.teamB}
+              </span>
+              {rows.map((row, i) => (
+                <div key={i} className="contents">
+                  <label className="text-sm font-semibold" htmlFor={`s${i}a`}>
+                    Set {i + 1}
+                    <span className="block font-normal text-muted-foreground">
+                      to {setTarget(format, i)}
+                      {format.mode === "best_of" && i >= Math.floor(format.sets / 2) + 1 ? " (if needed)" : ""}
+                    </span>
+                  </label>
+                  {(["a", "b"] as const).map((side) => (
+                    <Input
+                      key={side}
+                      id={`s${i}${side}`}
+                      ref={(el) => {
+                        inputs.current[i * 2 + (side === "a" ? 0 : 1)] = el;
+                      }}
+                      aria-label={`Set ${i + 1}, ${side === "a" ? match.teamA : match.teamB}`}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="off"
+                      value={row[side]}
+                      onChange={(e) => onChange(i, side, e.target.value)}
+                      onFocus={(e) => e.target.select()}
+                      className="h-16 text-center text-3xl font-bold tabular-nums md:text-3xl"
+                    />
+                  ))}
+                </div>
               ))}
             </div>
-          ))}
-        </div>
 
-        <p className="text-lg font-semibold" aria-live="polite">
-          {summary}
-        </p>
+            <p className="text-lg font-semibold" aria-live="polite">
+              {summary}
+            </p>
 
-        {parsed.errors.length > 0 && (
-          <ul className="text-sm font-medium text-azalea" aria-live="polite">
-            {parsed.errors.map((e) => (
-              <li key={e}>✖ {e}</li>
-            ))}
-          </ul>
-        )}
-        {parsed.warnings.length > 0 && (
-          <ul className="text-sm font-medium text-darkgold" aria-live="polite">
-            {parsed.warnings.map((w) => (
-              <li key={w}>⚠ {w}</li>
-            ))}
-          </ul>
-        )}
+            {parsed.errors.length > 0 && (
+              <ul className="flex flex-col gap-1 text-sm font-medium text-destructive" aria-live="polite">
+                {parsed.errors.map((e) => (
+                  <li key={e} className="flex items-start gap-1.5">
+                    <CircleX className="mt-0.5 size-4 shrink-0" /> {e}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {parsed.warnings.length > 0 && (
+              <ul className="flex flex-col gap-1 text-sm font-medium text-gold-ink" aria-live="polite">
+                {parsed.warnings.map((w) => (
+                  <li key={w} className="flex items-start gap-1.5">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" /> {w}
+                  </li>
+                ))}
+              </ul>
+            )}
 
-        {wasFinal && (
-          <div className="field">
-            <label htmlFor="reason">Reason for correction (optional, goes in the log)</label>
-            <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. scorekeeper swapped teams" />
-          </div>
-        )}
+            {wasFinal && (
+              <Field className="gap-1.5">
+                <FieldLabel htmlFor="reason">Reason for correction (optional, goes in the log)</FieldLabel>
+                <Input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. scorekeeper swapped teams" />
+              </Field>
+            )}
 
-        {pendingWarn ? (
-          <div className="flex flex-col gap-2 rounded-md border-2 border-buzz bg-buzz/10 p-3">
-            <p className="font-semibold">These scores look unusual (see ⚠ above). Save anyway?</p>
-            <div className="flex gap-2">
-              <button type="button" className="btn-primary flex-1" disabled={pending} onClick={() => submit(pendingWarn, true)}>
-                Save anyway
-              </button>
-              <button type="button" className="btn-secondary" onClick={() => setPendingWarn(null)}>
-                Fix scores
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <button type="submit" className="btn-primary !min-h-14 text-lg" disabled={pending || parsed.errors.length > 0 || parsed.sets.length === 0}>
-              {pending ? "Saving…" : status === "final" ? "Save correction (final)" : "Save as final"}
-            </button>
-            <div className="flex gap-2">
-              {status !== "final" ? (
-                <button
-                  type="button"
-                  className="btn-secondary flex-1"
-                  disabled={pending || parsed.errors.length > 0}
-                  onClick={() => submit("live")}
-                >
-                  {status === "scheduled" && parsed.sets.length === 0 ? "Start match (live)" : "Save, still live"}
-                </button>
-              ) : (
-                <button type="button" className="btn-secondary flex-1" disabled={pending} onClick={() => submit("live", true)}>
-                  Reopen (back to live)
-                </button>
-              )}
-              {(status !== "scheduled" || parsed.sets.length > 0) && (
-                <button type="button" className="btn-danger" disabled={pending} onClick={clearAll}>
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </form>
+            {pendingWarn ? (
+              <Alert variant="warning">
+                <TriangleAlert />
+                <AlertTitle>These scores look unusual. Save anyway?</AlertTitle>
+                <AlertDescription className="mt-2 flex w-full gap-2">
+                  <Button type="button" className="flex-1" disabled={pending} onClick={() => submit(pendingWarn, true)}>
+                    Save anyway
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setPendingWarn(null)}>
+                    Fix scores
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <Button type="submit" size="lg" className="h-14 text-lg" disabled={pending || parsed.errors.length > 0 || parsed.sets.length === 0}>
+                  {pending ? (
+                    <>
+                      <Loader2 className="animate-spin" /> Saving…
+                    </>
+                  ) : status === "final" ? (
+                    "Save correction (final)"
+                  ) : (
+                    "Save as final"
+                  )}
+                </Button>
+                <div className="flex gap-2">
+                  {status !== "final" ? (
+                    <Button type="button" variant="outline" className="flex-1" disabled={pending || parsed.errors.length > 0} onClick={() => submit("live")}>
+                      {status === "scheduled" && parsed.sets.length === 0 ? "Start match (live)" : "Save, still live"}
+                    </Button>
+                  ) : (
+                    <Button type="button" variant="outline" className="flex-1" disabled={pending} onClick={() => submit("live", true)}>
+                      Reopen (back to live)
+                    </Button>
+                  )}
+                  {(status !== "scheduled" || parsed.sets.length > 0) && (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button type="button" variant="outline-destructive" disabled={pending}>
+                          Clear
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Clear this match?</AlertDialogTitle>
+                          <AlertDialogDescription>Removes every score on M{match.number} and sets it back to scheduled. The log keeps a record.</AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction variant="destructive" onClick={clearAll}>
+                            Clear scores
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
+                </div>
+              </div>
+            )}
+          </form>
+        </CardContent>
+      </Card>
 
       {result && <ResultBanner tid={tid} result={result} onOverwrite={(v) => setVersion(v)} />}
-
-      <Link href={`/admin/t/${tid}/scores`} className="btn-secondary">
-        ← All matches
-      </Link>
     </div>
   );
 }
@@ -260,39 +298,50 @@ export function ScoreForm({ tid, match, format }: Props) {
 function ResultBanner({ tid, result, onOverwrite }: { tid: number; result: SaveResult; onOverwrite: (version: number) => void }) {
   if (result.ok) {
     return (
-      <div role="status" className="flex flex-col gap-2 rounded-md border-2 border-lawn bg-lawn/5 p-3 font-medium text-lawn">
-        <span>{result.changed ? `Saved — ${result.status}.` : "No changes to save."}</span>
+      <Alert variant="success" role="status">
+        <CircleCheck />
+        <AlertTitle>{result.changed ? `Saved — ${result.status}.` : "No changes to save."}</AlertTitle>
         {result.next && (
-          <Link href={`/admin/t/${tid}/scores/${result.next.id}`} className="btn-primary">
-            Next on this court: M{result.next.number} →
-          </Link>
+          <AlertDescription className="mt-2 w-full">
+            <Button asChild className="w-full">
+              <Link href={`/admin/t/${tid}/scores/${result.next.id}`}>
+                Next on this court: M{result.next.number} <ArrowRight />
+              </Link>
+            </Button>
+          </AlertDescription>
         )}
-      </div>
+      </Alert>
     );
   }
   if (result.conflict) {
     const c = result.conflict;
     const when = c.at ? new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
     return (
-      <div role="alert" className="flex flex-col gap-2 rounded-md border-2 border-azalea bg-azalea/5 p-3">
-        <p className="font-semibold text-azalea">Not saved: {c.by ?? "another organizer"} saved this match first{when ? ` at ${when}` : ""}.</p>
-        <p>
-          Their entry: <strong>{c.sets.length ? c.sets.map((s) => `${s.a}–${s.b}`).join(", ") : "no scores"}</strong> ({c.status})
-        </p>
-        <div className="flex gap-2">
-          <button type="button" className="btn-primary flex-1" onClick={() => window.location.reload()}>
-            Use theirs
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => onOverwrite(c.version)}>
-            Keep mine (then save again)
-          </button>
-        </div>
-      </div>
+      <Alert variant="destructive">
+        <CircleX />
+        <AlertTitle>
+          Not saved: {c.by ?? "another organizer"} saved this match first{when ? ` at ${when}` : ""}.
+        </AlertTitle>
+        <AlertDescription className="w-full text-foreground">
+          <p>
+            Their entry: <strong>{c.sets.length ? c.sets.map((s) => `${s.a}–${s.b}`).join(", ") : "no scores"}</strong> ({c.status})
+          </p>
+          <div className={cn("mt-2 flex w-full gap-2")}>
+            <Button className="flex-1" onClick={() => window.location.reload()}>
+              Use theirs
+            </Button>
+            <Button variant="outline" onClick={() => onOverwrite(c.version)}>
+              Keep mine (then save again)
+            </Button>
+          </div>
+        </AlertDescription>
+      </Alert>
     );
   }
   return (
-    <p role="alert" className="rounded-md border-2 border-azalea bg-azalea/5 p-3 font-medium text-azalea">
-      {result.message}
-    </p>
+    <Alert variant="destructive">
+      <CircleX />
+      <AlertTitle>{result.message}</AlertTitle>
+    </Alert>
   );
 }
