@@ -78,6 +78,10 @@ export interface TournamentSettings {
   staleAfterMinutes?: number;
   /** Several divisions (e.g. 18 Open, 16 Club). Off: one division and no division picker anywhere. */
   multiDivision?: boolean;
+  /** Advanced features: per-court stream links shown to viewers. */
+  streamLinks?: boolean;
+  /** Advanced features: live court scoreboards (devices like an ESP32, or another scoring app's live page). */
+  liveScoreboards?: boolean;
 }
 
 export const DEFAULT_SETTINGS: TournamentSettings = {

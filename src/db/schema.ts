@@ -111,6 +111,8 @@ export const courts = pgTable(
     streamUrl: text(),
     /** Secret the court's scoreboard device sends with each update (null = no device set up). */
     boardKey: text(),
+    /** Live score page from another scoreboard app (e.g. the iPhone "Scoreboard" app's Live Display link). */
+    scoreUrl: text(),
   },
   (t) => [index().on(t.tournamentId), uniqueIndex("courts_board_key").on(t.boardKey)],
 );

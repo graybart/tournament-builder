@@ -103,7 +103,8 @@ export interface Snapshot {
     logoUrl: string;
   };
   divisions: { id: number; name: string; code: string; courtIds: number[] }[];
-  courts: { id: number; name: string; stream: string | null }[];
+  /** `score`: another app's live score page for the court (live scoreboards on). */
+  courts: { id: number; name: string; stream: string | null; score?: string | null }[];
   teams: { id: number; name: string; club: string; divisionId: number }[];
   stages: SnapStage[];
   pools: SnapPool[];

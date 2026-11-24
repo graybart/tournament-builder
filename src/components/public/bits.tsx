@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ClipboardList, EllipsisVertical, ExternalLink, LayoutList, MapPin, MonitorPlay, Volleyball } from "lucide-react";
+import { ClipboardList, EllipsisVertical, ExternalLink, LayoutList, MapPin, MonitorPlay, Radio, Volleyball } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { TeamRecord, View } from "@/lib/publicView";
 import { formatDayTime, formatTime } from "@/lib/time";
@@ -126,6 +126,15 @@ export function MatchMenu({ view, m, className }: { view: View; m: SnapMatch; cl
             <a href={stream} target="_blank" rel="noopener noreferrer">
               <MonitorPlay className="text-link" />
               Stream match
+              <ExternalLink className="ml-auto size-3.5" />
+            </a>
+          </DropdownMenuItem>
+        )}
+        {m.status !== "final" && m.courtId && view.courtById.get(m.courtId)?.score && (
+          <DropdownMenuItem asChild className="font-semibold text-link">
+            <a href={view.courtById.get(m.courtId)!.score!} target="_blank" rel="noopener noreferrer">
+              <Radio className="text-link" />
+              Live score ({view.courtName(m.courtId)})
               <ExternalLink className="ml-auto size-3.5" />
             </a>
           </DropdownMenuItem>

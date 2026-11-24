@@ -34,9 +34,9 @@ export async function clearBoard(tournamentId: number, courtId: number) {
 
 /** All board states for a tournament (by slug, for the public site). */
 export async function getBoardsBySlug(slug: string): Promise<BoardView[] | null> {
-  const [t] = await db.select({ id: tournaments.id }).from(tournaments).where(eq(tournaments.slug, slug));
+  const [t] = await db.select({ id: tournaments.id, settings: tournaments.settings }).from(tournaments).where(eq(tournaments.slug, slug));
   if (!t) return null;
-  return getBoards(t.id);
+  return t.settings.liveScoreboards ? getBoards(t.id) : [];
 }
 
 export async function getBoards(tournamentId: number): Promise<BoardView[]> {

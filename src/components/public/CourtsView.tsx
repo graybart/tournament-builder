@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, MonitorPlay } from "lucide-react";
+import { ChevronDown, ChevronLeft, MonitorPlay, Radio } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { View } from "@/lib/publicView";
 import { formatTime, zonedDate } from "@/lib/time";
@@ -139,6 +139,7 @@ export function GridView() {
                       {board(c.id)!.state.left}–{board(c.id)!.state.right}
                     </span>
                   )}
+                  {c.score && <Radio className="size-3.5 text-live" aria-label="Live score" />}
                   {c.stream && <MonitorPlay className="size-3.5 text-link" />}
                 </Link>
                 {dayMatches
@@ -240,12 +241,23 @@ export function CourtView({ courtId }: { courtId: number }) {
       <PageTitle
         sub={`${upcoming.length + (now ? 1 : 0)} to play · ${done.length} final`}
         right={
-          court.stream ? (
-            <Button asChild variant="outline" size="sm">
-              <a href={court.stream} target="_blank" rel="noopener noreferrer">
-                <MonitorPlay /> Watch
-              </a>
-            </Button>
+          court.stream || court.score ? (
+            <span className="flex flex-wrap gap-2">
+              {court.score && (
+                <Button asChild variant="outline" size="sm">
+                  <a href={court.score} target="_blank" rel="noopener noreferrer">
+                    <Radio /> Live score
+                  </a>
+                </Button>
+              )}
+              {court.stream && (
+                <Button asChild variant="outline" size="sm">
+                  <a href={court.stream} target="_blank" rel="noopener noreferrer">
+                    <MonitorPlay /> Watch
+                  </a>
+                </Button>
+              )}
+            </span>
           ) : undefined
         }
       >

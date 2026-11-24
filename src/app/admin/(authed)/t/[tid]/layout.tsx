@@ -53,7 +53,7 @@ export default async function TournamentLayout({
           </Link>
         </Button>
       </div>
-      <AdminTabs tid={t.id} />
+      <AdminTabs tid={t.id} advanced={!!(t.settings.streamLinks || t.settings.liveScoreboards)} />
       {ctx.multi && ctx.divisions.length > 0 && (
         <DivisionSwitcher
           tid={t.id}

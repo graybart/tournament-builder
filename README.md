@@ -203,17 +203,32 @@ twice or teams whose day ends early.
 Seed a demo built from a GT Classic plan: `pnpm db:seed --format gt-classic` (Swiss round 1 played, draw 1 ready).
 Add `--played all` to play out the whole day.
 
-## Live court scoreboards (Boards tab)
+## Advanced features: stream links and live scoreboards
+
+Both are off by default. Turn them on per tournament under **Settings → Advanced features**. Turning
+either on adds an **Advanced Features** tab with a card per court holding whichever are on:
+
+- **Stream link:** viewers get a Watch button and the Online Streaming page.
+- **Live scoreboard**, from either source:
+  - **Another scoring app's live page:** paste the iPhone *Scoreboard* app's Live Display code
+    (e.g. `JG34KGN3`) or link, or any other app's live-score link. Viewers get a **Live score**
+    button on the court page and in each match's menu. The app allows about 20 screens per code,
+    so viewers open it in a new tab rather than as an embed. The admin card has an on-demand preview.
+  - **A scoreboard device (ESP32):** see below.
+
+Turning a feature off hides it from viewers and keeps the setup for later.
+
+### Scoreboard devices
 
 Each court can have a scoreboard device (e.g. an ESP32) that POSTs its state to
-`/api/scoreboard` with `Authorization: Bearer <court key>`. Create a court's key on the **Boards** tab.
+`/api/scoreboard` with `Authorization: Bearer <court key>`. Create a court's key on the **Advanced Features** tab.
 
 - **Body:** `{"left": 18, "right": 15, "set": 2, "sets": [{"left": 25, "right": 21}]}`.
   `home/away` or `a/b` also work, and names and serving are optional.
 - **What the board means:** the board reports the court, not a match. It is shown on the court's current match for viewers.
 - **Score entry:** the score form offers **Use board scores**. You pick which side team A started on and whether teams switch sides.
 - **Polling:** public pages poll boards only while a board has reported in the last 2 minutes.
-- **Testing without hardware:** the Boards tab has a simulator.
+- **Testing without hardware:** each court's device section has a simulator.
 - **Sample firmware:** `firmware/scoreboard-client` (PlatformIO, `src/main.cpp`).
 
 ## Interface (shadcn/ui)

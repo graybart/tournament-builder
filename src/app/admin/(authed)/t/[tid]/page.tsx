@@ -4,7 +4,7 @@ import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { TiebreakerEditor } from "@/components/TiebreakerEditor";
 import { deleteTournament } from "../../../actions";
-import { addDivision, removeDivision, updateCourts, updateDivision, updatePublicSite, updateTournament } from "./actions";
+import { addDivision, removeDivision, updateAdvancedFeatures, updateCourts, updateDivision, updatePublicSite, updateTournament } from "./actions";
 import { getSiteSettings } from "@/db/site";
 import { db } from "@/db/client";
 import { CourtsEditor } from "@/components/CourtsEditor";
@@ -196,7 +196,33 @@ export default async function SettingsPage({
         </Section>
       )}
 
-      <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name, streamUrl: c.streamUrl }))} action={updateCourts} />
+      <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name }))} action={updateCourts} />
+
+      <form action={updateAdvancedFeatures} id="advanced">
+        <Section
+          title="Advanced features"
+          description="Turn on extras for this tournament. Each one you turn on adds its settings to the Advanced Features tab, court by court."
+        >
+          <input type="hidden" name="tid" value={t.id} />
+          <FieldGroup>
+            <SwitchRow
+              id="streamLinks"
+              name="streamLinks"
+              label="Stream links"
+              description="A live-stream link per court (or per match). Viewers get a Watch button and an Online Streaming page."
+              defaultChecked={!!s.streamLinks}
+            />
+            <SwitchRow
+              id="liveScoreboards"
+              name="liveScoreboards"
+              label="Live scoreboards"
+              description="Show each court’s live score: from a scoreboard device on the court (e.g. an ESP32), or from another scoring app’s live page, like the iPhone Scoreboard app’s Live Display."
+              defaultChecked={!!s.liveScoreboards}
+            />
+            <SubmitButton className="self-start">Save advanced features</SubmitButton>
+          </FieldGroup>
+        </Section>
+      </form>
 
       <form action={deleteTournament}>
         <Section title="Delete tournament" tone="danger" description="Removes every team, match and score in it. This can’t be undone.">

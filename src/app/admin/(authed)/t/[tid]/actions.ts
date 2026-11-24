@@ -128,6 +128,20 @@ export async function updatePublicSite(formData: FormData) {
   done(`${path}#public-site`, "Public site settings saved.");
 }
 
+/** Advanced features on/off. Turning one off hides it from viewers; its per-court setup is kept. */
+export async function updateAdvancedFeatures(formData: FormData) {
+  const t = await ctx(formData);
+  const streamLinks = formData.get("streamLinks") === "on";
+  const liveScoreboards = formData.get("liveScoreboards") === "on";
+  await db.transaction(async (tx) => {
+    await tx.update(tournaments).set({ settings: { ...t.settings, streamLinks, liveScoreboards } }).where(eq(tournaments.id, t.id));
+    await bump(tx, t.id);
+  });
+  revalidatePath(`/admin/t/${t.id}`, "layout");
+  const on = [streamLinks && "stream links", liveScoreboards && "live scoreboards"].filter(Boolean);
+  done(`/admin/t/${t.id}#advanced`, on.length ? `Advanced features on: ${on.join(" and ")}. Set them up on the Advanced Features tab.` : "Advanced features are off.");
+}
+
 /** Only http(s) links are kept; anything else becomes empty. */
 function safeUrl(raw: string): string {
   try {
@@ -141,18 +155,17 @@ function safeUrl(raw: string): string {
 export async function updateCourts(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}`;
-  let rows: { id?: number; name: string; streamUrl?: string }[] = [];
+  let rows: { id?: number; name: string }[] = [];
   try {
     rows = JSON.parse(str(formData.get("courtsJson")) || "[]");
   } catch {
     done(path, "Couldn't read the courts list.", "error");
   }
   const clean = rows
-    .map((r) => ({ id: Number(r.id) || undefined, name: String(r.name ?? "").trim().slice(0, 60), streamUrl: safeUrl(String(r.streamUrl ?? "").trim()) }))
+    .map((r) => ({ id: Number(r.id) || undefined, name: String(r.name ?? "").trim().slice(0, 60) }))
     .filter((r) => r.name)
     .slice(0, 64);
   if (clean.length === 0) done(path, "You need at least one court.", "error");
-  const badLinks = rows.filter((r) => String(r.streamUrl ?? "").trim() && !safeUrl(String(r.streamUrl).trim())).length;
 
   await db.transaction(async (tx) => {
     const existing = await tx.select().from(courts).where(eq(courts.tournamentId, t.id));
@@ -162,9 +175,9 @@ export async function updateCourts(formData: FormData) {
       const row = r.id ? existing.find((c) => c.id === r.id) : undefined;
       if (row) {
         keep.add(row.id);
-        await tx.update(courts).set({ name: r.name, sortOrder: i, streamUrl: r.streamUrl || null }).where(eq(courts.id, row.id));
+        await tx.update(courts).set({ name: r.name, sortOrder: i }).where(eq(courts.id, row.id));
       } else {
-        await tx.insert(courts).values({ tournamentId: t.id, name: r.name, sortOrder: i, streamUrl: r.streamUrl || null });
+        await tx.insert(courts).values({ tournamentId: t.id, name: r.name, sortOrder: i });
       }
     }
     const extra = existing.filter((c) => !keep.has(c.id)).map((c) => c.id);
@@ -174,8 +187,7 @@ export async function updateCourts(formData: FormData) {
     }
     await bump(tx, t.id);
   });
-  const note = badLinks ? ` ${badLinks} stream link(s) weren't valid http(s) addresses and were left blank.` : "";
-  done(path, `Saved ${clean.length} court${clean.length === 1 ? "" : "s"}.${note}`, badLinks ? "error" : "ok");
+  done(path, `Saved ${clean.length} court${clean.length === 1 ? "" : "s"}.`);
 }
 
 // ---------- divisions ----------

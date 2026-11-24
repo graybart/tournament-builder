@@ -18,7 +18,8 @@ export async function getRevision(slug: string) {
       rev: tournaments.revision,
       updatedAt: tournaments.updatedAt,
       // Any court scoreboard reported in the last 2 minutes? Pages only poll boards when so.
-      boards: sql<boolean>`exists (select 1 from ${courtBoards} where ${courtBoards.tournamentId} = ${tournaments.id} and ${courtBoards.receivedAt} > now() - interval '2 minutes')`,
+      // Only when live scoreboards are on for this tournament.
+      boards: sql<boolean>`coalesce((${tournaments.settings}->>'liveScoreboards')::boolean, false) and exists (select 1 from ${courtBoards} where ${courtBoards.tournamentId} = ${tournaments.id} and ${courtBoards.receivedAt} > now() - interval '2 minutes')`,
     })
     .from(tournaments)
     .where(eq(tournaments.slug, slug));
@@ -33,6 +34,8 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
   return db.transaction(
     async (tx) => {
       const [t] = await tx.select().from(tournaments).where(eq(tournaments.slug, slug));
+      const streamsOn = !!t?.settings.streamLinks;
+      const scoresOn = !!t?.settings.liveScoreboards;
       if (!t) return null;
       const site = await getSiteSettings(tx as unknown as Tx);
       const divs = await tx
@@ -110,7 +113,8 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           logoUrl: t.logoUrl,
         },
         divisions: divs.map((d) => ({ id: d.id, name: d.name, code: d.code, courtIds: d.courtIds })),
-        courts: courtRows.map((c) => ({ id: c.id, name: c.name, stream: c.streamUrl })),
+        // Advanced features only reach viewers while they're turned on.
+        courts: courtRows.map((c) => ({ id: c.id, name: c.name, stream: streamsOn ? c.streamUrl : null, score: scoresOn ? c.scoreUrl : null })),
         teams: teamRows.map((x) => ({ id: x.id, name: x.name, club: x.club, divisionId: x.divisionId })),
         stages: stageRows.map((s) => ({
           id: s.id,
@@ -149,7 +153,7 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           sets: m.sets,
           changedAt: iso(m.scoreChangedAt),
           review: m.needsReview,
-          stream: m.streamUrl,
+          stream: streamsOn ? m.streamUrl : null,
           fmt: m.matchFormat ?? null,
           tag: m.label ?? null,
           min: m.minutes ?? null,

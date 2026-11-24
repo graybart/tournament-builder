@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarClock, ClipboardPen, Radio, Settings, Users, Workflow } from "lucide-react";
+import { CalendarClock, ClipboardPen, Settings, Sparkles, Users, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export function AdminTabs({ tid }: { tid: number }) {
+/** `advanced`: show the Advanced Features tab (stream links or live scoreboards are on). */
+export function AdminTabs({ tid, advanced = false }: { tid: number; advanced?: boolean }) {
   const pathname = usePathname();
   const base = `/admin/t/${tid}`;
   const tabs = [
@@ -14,7 +15,7 @@ export function AdminTabs({ tid }: { tid: number }) {
     { href: `${base}/format`, label: "Tournament Builder", icon: Workflow, also: [`${base}/pools`, `${base}/brackets`] },
     { href: `${base}/schedule`, label: "Schedule", icon: CalendarClock, also: [] },
     { href: `${base}/scores`, label: "Scores", icon: ClipboardPen, also: [`${base}/audit`] },
-    { href: `${base}/boards`, label: "Boards", icon: Radio, also: [] },
+    ...(advanced ? [{ href: `${base}/advanced`, label: "Advanced Features", icon: Sparkles, also: [`${base}/boards`] }] : []),
   ];
   return (
     <nav aria-label="Tournament sections" className="-mx-4 mb-4 overflow-x-auto px-4">
