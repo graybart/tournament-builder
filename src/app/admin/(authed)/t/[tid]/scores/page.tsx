@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import { getScheduleView } from "@/db/queries";
+import { db, type Tx } from "@/db/client";
+import { sideLabels } from "@/db/format";
 import { divisionCode, getDivisionContext } from "@/lib/division";
 import { formatSets } from "@/engine/score";
 import { formatTime } from "@/lib/time";
@@ -15,6 +17,7 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
   if (!view) notFound();
   const { tournament: t, courts, teams, pools, stages, matches } = view;
   const name = new Map(teams.map((x) => [x.id, x.name]));
+  const open = await db.transaction((tx) => sideLabels(tx as unknown as Tx, t.id));
   const courtName = new Map(courts.map((c) => [c.id, c.name]));
   const courtOrder = new Map(courts.map((c, i) => [c.id, i]));
   const stageOf = new Map(stages.map((s) => [s.id, s]));
@@ -40,8 +43,8 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
       court: m.courtId ? (courtName.get(m.courtId) ?? "") : "No court",
       label: label(m),
       time: formatTime(m.actualStart ?? m.estStart, t.timezone),
-      teamA: m.teamAId ? (name.get(m.teamAId) ?? "?") : "TBD",
-      teamB: m.teamBId ? (name.get(m.teamBId) ?? "?") : "TBD",
+      teamA: m.teamAId ? (name.get(m.teamAId) ?? "?") : (open.get(m.id)?.a ?? "Not set"),
+      teamB: m.teamBId ? (name.get(m.teamBId) ?? "?") : (open.get(m.id)?.b ?? "Not set"),
       status: m.status,
       score: formatSets(m.sets),
       needsReview: m.needsReview,

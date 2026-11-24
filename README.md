@@ -192,9 +192,10 @@ twice or teams whose day ends early.
 - **Match numbers:** building numbers the whole day in time order (then court order) and holds numbers
   for Swiss rounds that aren't drawn yet, at their planned wave times, so a draw drops into its slots
   without renumbering. Once anything is scored, rebuilding leaves numbers alone.
-- **Projected teams:** a bracket line filled from standings that aren't settled yet (e.g. a Gold quarterfinal
-  from the current Swiss order) shows in grey italics with a "Projected" tag on the Schedule tab, and as
-  "Projected" on the public site.
+- **No projected matchups:** a bracket line or work slot gets its team only once the results behind it
+  are final. Until then it shows what it waits on: "Winner of M39", "Loser of M12", "3rd Swiss",
+  "1st Pool X". Swiss rounds not drawn yet show at their held numbers, times and courts as
+  "Swiss 1-1 TBD" (admin Schedule tab and public site) and fill in when the draw is published.
 - **Starting over:** if the builder is locked by a score, the warning names the match. If built stages
   aren't part of the plan, a banner lists them and offers **Start division over** (type RESET), which
   deletes the division's Swiss, bracket and pool matches, scores included, and keeps the draft plan.

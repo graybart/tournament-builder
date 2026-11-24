@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Info, Maximize2, MonitorPlay, TriangleAlert } from "lucide-react";
+import { Info, Maximize2, MonitorPlay } from "lucide-react";
 import type { View } from "@/lib/publicView";
 import { BOX_H, BOX_W, FOOT, GAP_X, HEAD, ROW, layoutBracket, type Placed } from "@/lib/bracketLayout";
 import type { SnapMatch } from "@/lib/snapshot";
@@ -18,7 +18,7 @@ import { BackLink, PrevNext } from "./PoolsView";
 import { StandingsMini } from "./StandingsMini";
 
 const STATUS_TEXT = {
-  projected: "Projected from current standings — teams can change until pool play is final.",
+  projected: "Teams are filled in as the matches that decide each line finish.",
   set: "Seeds are set. Play hasn’t started.",
   underway: "In progress.",
   done: "Complete.",
@@ -80,17 +80,9 @@ export function BracketStageView({ stageId }: { stageId: number }) {
   return (
     <div className="flex flex-col gap-3">
       {header}
-      <Alert variant={status === "projected" ? "warning" : "default"}>
-        {status === "projected" ? <TriangleAlert /> : <Info />}
-        <AlertDescription className="text-foreground">
-          {status === "projected" ? (
-            <span>
-              <strong>Projected</strong> from current standings — teams can change until pool play is final.
-            </span>
-          ) : (
-            STATUS_TEXT[status]
-          )}
-        </AlertDescription>
+      <Alert>
+        <Info />
+        <AlertDescription className="text-foreground">{STATUS_TEXT[status]}</AlertDescription>
       </Alert>
       <BracketTree view={view} stageId={stageId} />
     </div>
@@ -251,7 +243,7 @@ function BracketBox({ view, m, setScores }: { view: View; m: SnapMatch; setScore
       <div className="border-t" />
       {row("b")}
       <div className="truncate border-t px-2 text-[11px] leading-[20px] text-muted-foreground" style={{ height: FOOT }}>
-        {m.work ? `Work: ${view.teamName(m.work)}` : m.review ? "Under review" : "\u00a0"}
+        {view.workName(m) ? `Work: ${view.workName(m)!.name}` : m.review ? "Under review" : "\u00a0"}
       </div>
     </article>
   );

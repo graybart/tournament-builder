@@ -8,7 +8,7 @@ import { db, type Tx } from "@/db/client";
 import { latestSnapshot } from "@/db/snapshots";
 import { defaultStageStart } from "@/db/schedule";
 import { getSiteSettings } from "@/db/site";
-import { projectedSides } from "@/db/format";
+import { sideLabels, swissPlaceholders } from "@/db/format";
 import { formatTime, utcToZonedInput, zonedDate } from "@/lib/time";
 import { ScheduleBoard, type BoardMatch } from "./ScheduleBoard";
 import { clearScheduleForm, generateScheduleForm, renumberForm, setStageStartForm } from "./actions";
@@ -51,9 +51,11 @@ export default async function SchedulePage({
   const stageName = new Map(stages.map((s) => [s.id, `${prefix(s.id)}${s.name}`]));
   const defaultCourts = division?.courtIds?.length ? division.courtIds : courts.map((c) => c.id);
   const site = await getSiteSettings(db);
-  // Bracket teams that only reflect current standings (not settled yet).
-  const projected = await db.transaction((tx) => projectedSides(tx as unknown as Tx, t.id));
-  const realTeam = (m: { id: number }, side: "a" | "b", id: number | null) => (projected.get(m.id)?.[side] ? null : id);
+  // Open sides say what they wait on ("Winner of M39"); undrawn Swiss rounds show as placeholders.
+  const { labels, placeholders } = await db.transaction(async (tx) => ({
+    labels: await sideLabels(tx as unknown as Tx, t.id),
+    placeholders: await swissPlaceholders(tx as unknown as Tx, t.id),
+  }));
   const dur = (m: { minutes: number | null }) => (m.minutes ?? site.defaultMatchMinutes) * 60_000;
 
   const conflicts = findConflicts(
@@ -62,9 +64,8 @@ export default async function SchedulePage({
       number: m.number,
       courtId: m.courtId,
       queueOrder: m.queueOrder,
-      // Projected bracket teams aren't real yet, so they can't clash.
-      teamAId: realTeam(m, "a", m.teamAId),
-      teamBId: realTeam(m, "b", m.teamBId),
+      teamAId: m.teamAId,
+      teamBId: m.teamBId,
       workTeamId: m.workTeamId,
       // Played matches use their real times; the rest use estimates.
       start: m.actualStart ?? m.estStart,
@@ -122,11 +123,13 @@ export default async function SchedulePage({
         teamAId: m.teamAId,
         teamBId: m.teamBId,
         workTeamId: m.workTeamId,
-        projectedA: !!projected.get(m.id)?.a,
-        projectedB: !!projected.get(m.id)?.b,
-        teamA: m.teamAId ? (teamName.get(m.teamAId) ?? "?") : "TBD",
-        teamB: m.teamBId ? (teamName.get(m.teamBId) ?? "?") : "TBD",
-        work: m.workTeamId ? (teamName.get(m.workTeamId) ?? null) : null,
+        openA: !m.teamAId,
+        openB: !m.teamBId,
+        openWork: !m.workTeamId && !!labels.get(m.id)?.work,
+        teamA: m.teamAId ? (teamName.get(m.teamAId) ?? "?") : (labels.get(m.id)?.a ?? "Not set"),
+        teamB: m.teamBId ? (teamName.get(m.teamBId) ?? "?") : (labels.get(m.id)?.b ?? "Not set"),
+        work: m.workTeamId ? (teamName.get(m.workTeamId) ?? null) : (labels.get(m.id)?.work ?? null),
+        at: (m.actualStart ?? m.estStart)?.getTime() ?? null,
         time:
           (multiDay && m.estStart ? `${zonedDate(m.estStart, tz).slice(5)} ` : "") + formatTime(m.estStart, tz),
         notBeforeInput: m.notBefore ? utcToZonedInput(m.notBefore, tz) : null,
@@ -265,6 +268,14 @@ export default async function SchedulePage({
             tid={t.id}
             courts={courts.map((c) => ({ id: c.id, name: c.name }))}
             matches={board}
+            placeholders={placeholders.map((p) => ({
+              number: p.number,
+              courtId: p.courtId,
+              label: p.label,
+              stage: `${stageName.get(p.stageId) ?? "Swiss"}${p.tag ? ` · ${p.tag}` : ""}`,
+              at: p.start?.getTime() ?? null,
+              time: (multiDay && p.start ? `${zonedDate(p.start, tz).slice(5)} ` : "") + formatTime(p.start, tz),
+            }))}
             teams={teams.map((tm) => ({ id: tm.id, name: tm.name }))}
             pools={divisionPools.map((p) => ({ id: p.id, name: poolName.get(p.id) ?? p.name }))}
             undo={snap ? { label: snap.label, actor: snap.actor, ago: ago(snap.at) } : null}

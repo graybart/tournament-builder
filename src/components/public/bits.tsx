@@ -64,12 +64,10 @@ export function winnerSide(m: SnapMatch): "a" | "b" | null {
 }
 
 export function StatusBadges({ view, m }: { view: View; m: SnapMatch }) {
-  const projected = m.status === "scheduled" && view.stageById.get(m.stageId)?.type === "bracket" && view.bracketStatus(m.stageId) === "projected";
   return (
     <span className="inline-flex flex-wrap gap-1">
       {m.status === "live" && <Badge variant="live">LIVE</Badge>}
       {m.status === "final" && <Badge variant="success">FINAL</Badge>}
-      {projected && <Badge variant="warning">PROJECTED</Badge>}
       {view.isUpdated(m) && <Badge variant="warning">UPDATED</Badge>}
       {m.review && <Badge variant="outline">UNDER REVIEW</Badge>}
     </span>
@@ -249,6 +247,12 @@ export function MatchCard({
       {side("a")}
       <div className="border-t" />
       {side("b")}
+      {!m.work && m.workLabel && (
+        <div className="flex items-center gap-1.5 border-t px-3 py-1.5 text-xs text-muted-foreground">
+          <ClipboardList className="size-3.5" />
+          Work: <span className="italic">{m.workLabel}</span>
+        </div>
+      )}
       {m.work && role !== "work" && (
         <div className="flex items-center gap-1.5 border-t px-3 py-1.5 text-xs text-muted-foreground">
           <ClipboardList className="size-3.5" />

@@ -71,7 +71,7 @@ export class View {
     const { ancestors } = stageGraph(snap.stages.map((s) => ({ id: s.id, sourceStageId: s.sourceStageId })));
     const pendingSwiss = new Set(
       snap.stages
-        .filter((s) => s.type === "swiss" && Math.max(0, ...snap.matches.filter((m) => m.stageId === s.id).map((m) => m.round)) < (s.rounds ?? 0))
+        .filter((s) => s.type === "swiss" && Math.max(0, ...snap.matches.filter((m) => m.stageId === s.id && !m.ph).map((m) => m.round)) < (s.rounds ?? 0))
         .map((s) => s.id),
     );
     this.timesUnknown = new Set(snap.stages.filter((s) => (ancestors.get(s.id) ?? []).some((a) => pendingSwiss.has(a))).map((s) => s.id));
@@ -82,7 +82,7 @@ export class View {
   }
 
   teamName(id: number | null) {
-    return id ? (this.teamById.get(id)?.name ?? "?") : "TBD";
+    return id ? (this.teamById.get(id)?.name ?? "?") : "Not set";
   }
 
   courtName(id: number | null) {
@@ -127,11 +127,18 @@ export class View {
   slotName(m: SnapMatch, side: "a" | "b"): { name: string; placeholder: boolean } {
     const id = side === "a" ? m.a : m.b;
     if (id) return { name: this.teamName(id), placeholder: false };
-    return { name: this.sourceLabel(m.stageId, side === "a" ? m.aSrc : m.bSrc), placeholder: true };
+    const own = side === "a" ? m.aLabel : m.bLabel;
+    return { name: own || this.sourceLabel(m.stageId, side === "a" ? m.aSrc : m.bSrc), placeholder: true };
+  }
+
+  /** Work team name, or what it waits on ("Loser of M12"); null when there's no work slot. */
+  workName(m: SnapMatch): { name: string; placeholder: boolean } | null {
+    if (m.work) return { name: this.teamName(m.work), placeholder: false };
+    return m.workLabel ? { name: m.workLabel, placeholder: true } : null;
   }
 
   sourceLabel(stageId: number, src: SlotSource | null): string {
-    if (!src) return "TBD";
+    if (!src) return "Not set";
     if (src.kind === "seed") {
       const s = this.snap.seeds[stageId]?.find((x) => x.seed === src.seed);
       return s?.label ? `${s.label}` : `Seed ${src.seed}`;
@@ -140,7 +147,7 @@ export class View {
       const f = this.matchById.get(src.matchId);
       return `${src.kind === "winner" ? "Winner" : "Loser"} of M${f?.number ?? "?"}`;
     }
-    return "TBD";
+    return "Not set";
   }
 
   /** Result from one team's point of view, e.g. "W 2–0", "L 1–2", "Split 1–1". */
@@ -226,7 +233,15 @@ export class View {
   }
 
   courtQueue(courtId: number): SnapMatch[] {
-    return this.snap.matches.filter((m) => m.courtId === courtId).sort((x, y) => (x.queue ?? 0) - (y.queue ?? 0));
+    const own = this.snap.matches.filter((m) => m.courtId === courtId);
+    const q = own.filter((m) => !m.ph).sort((x, y) => (x.queue ?? 0) - (y.queue ?? 0));
+    // Undrawn Swiss matches slot in by their planned time.
+    for (const ph of own.filter((m) => m.ph).sort((x, y) => x.number - y.number)) {
+      const t = this.startOf(ph)?.getTime() ?? Infinity;
+      const i = q.findIndex((m) => !m.ph && (this.startOf(m)?.getTime() ?? Infinity) > t);
+      q.splice(i < 0 ? q.length : i, 0, ph);
+    }
+    return q;
   }
 
   /** What's on a court now and what's next. */
@@ -528,7 +543,7 @@ export function estimateTimes(snap: Snapshot, now: Date): Map<number, Estimate> 
   const { ancestors } = stageGraph(snap.stages.map((s) => ({ id: s.id, sourceStageId: s.sourceStageId })));
   const stageStart = new Map(snap.stages.map((s) => [s.id, toDate(s.startsAt)]));
   return estimateSchedule(
-    snap.matches.map((m) => ({
+    snap.matches.filter((m) => !m.ph).map((m) => ({
       id: m.id,
       status: m.status,
       actualStart: toDate(m.start),

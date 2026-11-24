@@ -3,7 +3,7 @@ import { cache } from "react";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "./client";
 import { bracketSeeds, courtBoards, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
-import { swissFinalOrder } from "./format";
+import { sideLabels, swissFinalOrder, swissPlaceholders } from "./format";
 import { getSiteSettings } from "./site";
 import { poolStandings } from "@/lib/poolStandings";
 import type { BracketStageConfig, SwissStageConfig } from "@/engine/types";
@@ -86,6 +86,9 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
         swiss[s.id] = (await swissFinalOrder(tx as unknown as Tx, t.id, s)).rows;
       }
 
+      const labels = await sideLabels(tx as unknown as Tx, t.id);
+      const placeholders = await swissPlaceholders(tx as unknown as Tx, t.id);
+
       const seeds: Snapshot["seeds"] = {};
       for (const r of seedRows) (seeds[r.stageId] ??= []).push({ seed: r.seed, teamId: r.teamId, label: r.label, slot: r.slot ?? null });
 
@@ -150,7 +153,42 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           fmt: m.matchFormat ?? null,
           tag: m.label ?? null,
           min: m.minutes ?? null,
-        })),
+          aLabel: labels.get(m.id)?.a ?? null,
+          bLabel: labels.get(m.id)?.b ?? null,
+          workLabel: labels.get(m.id)?.work ?? null,
+        })).concat(
+          placeholders.map((p) => ({
+            id: -p.number,
+            number: p.number,
+            stageId: p.stageId,
+            poolId: null,
+            round: p.round,
+            pos: null,
+            a: null,
+            b: null,
+            work: null,
+            aSrc: null,
+            bSrc: null,
+            courtId: p.courtId,
+            queue: null,
+            est: iso(p.start),
+            notBefore: iso(p.start),
+            start: null,
+            end: null,
+            status: "scheduled" as const,
+            sets: [],
+            changedAt: null,
+            review: false,
+            stream: null,
+            fmt: null,
+            tag: p.tag,
+            min: null,
+            aLabel: p.label,
+            bLabel: p.label,
+            workLabel: null,
+            ph: true,
+          })),
+        ),
         seeds,
         swiss,
       };

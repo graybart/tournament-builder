@@ -8,6 +8,7 @@ import { nextMatchNumber, placeOnCourts, poolResults, propagateBrackets, stageIn
 import { buildBracket, outcome } from "@/engine/bracket";
 import { guardLines } from "@/engine/guard";
 import { seedFromPools, slotLabel } from "@/engine/seeding";
+import { waveMatchRecords, type FormatPlan, type PlanSwiss } from "@/engine/plan";
 import type { StandingRow } from "@/engine/standings";
 import { swissPairings } from "@/engine/swiss";
 import { waveOfGroups } from "@/engine/swissDraw";
@@ -711,32 +712,102 @@ export async function courtsOf(tx: Tx, tournamentId: number) {
   return tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
 }
 
+
 /**
- * Matches whose teams are only projected: bracket lines whose source isn't settled yet (e.g. a Gold
- * quarterfinal filled from the current Swiss order). Set by hand or once play starts = real.
- * Returns match id → which sides are projected.
+ * What each open side of a match is waiting on, for matches whose team isn't known yet:
+ * "Winner of M39", "Loser of M12", "3rd Swiss", "1st Pool X". Keyed by match id; a side with a
+ * team (or nothing to say) is left out.
  */
-export async function projectedSides(tx: Tx, tournamentId: number): Promise<Map<number, { a: boolean; b: boolean }>> {
+export async function sideLabels(tx: Tx, tournamentId: number): Promise<Map<number, { a?: string; b?: string; work?: string }>> {
   const r = await buildResolver(tx, tournamentId);
-  const brackets = r.stages.filter((s) => s.type === "bracket");
-  const out = new Map<number, { a: boolean; b: boolean }>();
-  if (!brackets.length) return out;
-  const seeds = await tx.select().from(bracketSeeds).where(inArray(bracketSeeds.stageId, brackets.map((b) => b.id)));
-  for (const b of brackets) {
-    const cfg = b.config as BracketStageConfig;
-    const own = r.matches.filter((m) => m.stageId === b.id);
-    if (own.some((m) => m.status !== "scheduled")) continue; // started: lines are frozen
-    const lineProjected = (seed: number) => {
-      const row = seeds.find((x) => x.stageId === b.id && x.seed === seed);
-      if (!row?.teamId || row.source === "manual") return false;
-      if (cfg.seeding === "fixed") return row.slot ? !r.decided(row.slot, { divisionId: b.divisionId, defaultStageId: cfg.sourceStageId }) : false;
-      return !r.complete(bracketDeps(cfg));
-    };
-    for (const m of own) {
-      const a = m.teamASource?.kind === "seed" && !!m.teamAId && lineProjected(m.teamASource.seed);
-      const bb = m.teamBSource?.kind === "seed" && !!m.teamBId && lineProjected(m.teamBSource.seed);
-      if (a || bb) out.set(m.id, { a, b: bb });
+  const out = new Map<number, { a?: string; b?: string; work?: string }>();
+  if (!r.matches.length) return out;
+  const stageIds = r.stages.map((s) => s.id);
+  const seedRows = await tx.select().from(bracketSeeds).where(inArray(bracketSeeds.stageId, stageIds));
+  const numberOf = new Map(r.matches.map((m) => [m.id, m.number]));
+  const poolRows = await tx.select({ id: pools.id, name: pools.name }).from(pools).where(inArray(pools.stageId, stageIds));
+  const poolName = new Map(poolRows.map((p) => [p.id, p.name]));
+  const stageById = new Map(r.stages.map((s) => [s.id, s]));
+  // Results always read as match numbers ("Winner of M38"), never tags like "PI4".
+  const result = (slot: BracketSlot) => (slot.kind === "result" ? `${slot.result === "winner" ? "Winner" : "Loser"} of M${numberOf.get(slot.matchId) ?? "?"}` : null);
+  const of = (m: (typeof r.matches)[number], src: SlotSource | null): string | undefined => {
+    if (!src) return undefined;
+    switch (src.kind) {
+      case "seed": {
+        const row = seedRows.find((x) => x.stageId === m.stageId && x.seed === src.seed);
+        return (row?.slot && result(row.slot)) || row?.label || `Seed ${src.seed}`;
+      }
+      case "winner":
+      case "loser":
+        return `${src.kind === "winner" ? "Winner" : "Loser"} of M${numberOf.get(src.matchId) ?? "?"}`;
+      case "poolPlace":
+        return `${ordinal(src.place)} ${poolName.get(src.poolId) ?? "pool"}`;
+      case "slot": {
+        if (result(src.slot)) return result(src.slot)!;
+        const st = stageById.get(m.stageId);
+        const def = st && st.type !== "pool" ? ((st.config as BracketStageConfig | SwissStageConfig).sourceStageId ?? undefined) : undefined;
+        return r.label(src.slot, { divisionId: st?.divisionId, defaultStageId: def });
+      }
+      default:
+        return undefined;
     }
+  };
+  for (const m of r.matches) {
+    const x: { a?: string; b?: string; work?: string } = {};
+    if (!m.teamAId) x.a = of(m, m.teamASource);
+    if (!m.teamBId) x.b = of(m, m.teamBSource);
+    if (!m.workTeamId) x.work = of(m, m.workSource);
+    if (x.a || x.b || x.work) out.set(m.id, x);
   }
   return out;
+}
+
+/** A Swiss match that isn't drawn yet, shown at its held number, time and court. */
+export interface SwissPlaceholder {
+  number: number;
+  stageId: number;
+  divisionId: number;
+  round: number;
+  /** Wave tag like "2B". */
+  tag: string | null;
+  /** "Swiss 1-1 TBD". */
+  label: string;
+  courtId: number | null;
+  start: Date | null;
+}
+
+/** Placeholders for every Swiss round not drawn yet (from the numbers held at build). */
+export async function swissPlaceholders(tx: Tx, tournamentId: number): Promise<SwissPlaceholder[]> {
+  const [t] = await tx.select().from(tournaments).where(eq(tournaments.id, tournamentId));
+  if (!t) return [];
+  const all = (await stagesOf(tx, tournamentId)).filter((s) => s.type === "swiss");
+  const out: SwissPlaceholder[] = [];
+  for (const st of all) {
+    const cfg = st.config as SwissStageConfig;
+    if (!cfg.reservedNumbers) continue;
+    const [div] = await tx.select().from(divisions).where(eq(divisions.id, st.divisionId));
+    const block = (div?.formatBuilt as FormatPlan | null)?.blocks.find((b): b is PlanSwiss => b.id === cfg.planBlock && b.kind === "swiss");
+    const drawn = new Set((await tx.select({ round: matches.round }).from(matches).where(eq(matches.stageId, st.id))).map((m) => m.round));
+    for (const [key, nums] of Object.entries(cfg.reservedNumbers)) {
+      const [round, wave] = key.split(":").map(Number) as [number, number];
+      if (drawn.has(round)) continue;
+      const w = cfg.roundConfigs?.[round - 1]?.waves?.[wave];
+      const records = block ? (waveMatchRecords(block, round)[wave] ?? []) : [];
+      const start = w?.schedule?.start ? zonedToUtc(w.schedule.start.includes("T") ? w.schedule.start : `${t.startDate}T${w.schedule.start}`, t.timezone) : null;
+      const cs = w?.schedule?.courtIds ?? [];
+      nums.forEach((n, i) =>
+        out.push({
+          number: n,
+          stageId: st.id,
+          divisionId: st.divisionId,
+          round,
+          tag: w?.label ?? null,
+          label: `${st.name} ${records[i] ?? "round " + round} TBD`,
+          courtId: cs.length ? cs[i % cs.length]! : null,
+          start,
+        }),
+      );
+    }
+  }
+  return out.sort((a, b) => a.number - b.number);
 }

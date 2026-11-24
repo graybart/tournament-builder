@@ -552,6 +552,20 @@ export function waveGroupsOf(b: PlanSwiss, round: number): { wins: number; losse
   return out;
 }
 
+/** For each wave of a later round, the record ("1-1") each of its matches will play, in order. */
+export function waveMatchRecords(b: PlanSwiss, round: number): string[][] {
+  const r = b.rounds[round - 1];
+  if (!r) return [];
+  if (round === 1) return waveMatchCounts(b, 1).map((n) => Array.from({ length: n }, () => "0-0"));
+  const groups = swissGroups(b, round);
+  const out: string[][] = r.waves.map(() => []);
+  waveOfGroups(r.waves, groups).forEach((w, gi) => {
+    const g = groups[gi]!;
+    for (let i = 0; i < Math.floor(g.teams / 2); i++) out[w]?.push(`${g.wins}-${g.losses}`);
+  });
+  return out;
+}
+
 /** Earlier Swiss matches a wave's refs can come from: every match of earlier waves. */
 export function swissMatchOptions(b: PlanSwiss, round: number, wave: number): { src: SwissMatchRef; label: string; group: string }[] {
   const out: { src: SwissMatchRef; label: string; group: string }[] = [];

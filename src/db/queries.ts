@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { db } from "./client";
+import { db, type Tx } from "./client";
+import { sideLabels } from "./format";
 import { computedSeeds, stagesOf, swissStandings } from "./brackets";
 import { bracketSeeds, courts, divisions, matches, pools, poolTeams, scoreAudit, stages, teams, tournaments } from "./schema";
 
@@ -173,8 +174,10 @@ export async function getMatchForScoring(tournamentId: number, matchId: number) 
   if (!row) return null;
   const ids = [row.m.teamAId, row.m.teamBId, row.m.workTeamId].filter((x): x is number => x !== null);
   const teamRows = ids.length ? await db.select().from(teams).where(inArray(teams.id, ids)) : [];
-  const name = (id: number | null) => (id ? (teamRows.find((t) => t.id === id)?.name ?? "?") : "TBD");
-  return { ...row, teamA: name(row.m.teamAId), teamB: name(row.m.teamBId), work: row.m.workTeamId ? name(row.m.workTeamId) : null };
+  const open = !row.m.teamAId || !row.m.teamBId || !row.m.workTeamId ? (await db.transaction((tx) => sideLabels(tx as unknown as Tx, tournamentId))).get(row.m.id) : undefined;
+  const name = (id: number | null, k: "a" | "b") => (id ? (teamRows.find((t) => t.id === id)?.name ?? "?") : (open?.[k] ?? "Not set"));
+  const work = row.m.workTeamId ? (teamRows.find((t) => t.id === row.m.workTeamId)?.name ?? "?") : (open?.work ?? null);
+  return { ...row, teamA: name(row.m.teamAId, "a"), teamB: name(row.m.teamBId, "b"), work };
 }
 
 export async function getAuditLog(tournamentId: number, matchId?: number) {

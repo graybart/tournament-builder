@@ -107,7 +107,7 @@ export function FutureList({ view, poolId, teamId }: { view: View; poolId: numbe
                     <span className="block text-muted-foreground">
                       {timeText(view, f.match)}
                       {f.match.courtId ? ` · ${view.courtName(f.match.courtId)}` : ""}
-                      {f.match.work ? ` · Work: ${view.teamName(f.match.work)}` : ""}
+                      {view.workName(f.match) ? ` · Work: ${view.workName(f.match)!.name}` : ""}
                     </span>
                   </>
                 ) : (

@@ -50,7 +50,7 @@ export default async function AuditPage({
                 <Card className={cn("gap-1 px-4 py-3", correction && "border-warning")}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                     <Link href={`/admin/t/${tid}/scores?match=${a.matchId}`} className="font-bold underline-offset-2 hover:underline">
-                      M{number}: {teamAId ? name.get(teamAId) : "TBD"} vs {teamBId ? name.get(teamBId) : "TBD"}
+                      M{number}: {teamAId ? name.get(teamAId) : "Not set"} vs {teamBId ? name.get(teamBId) : "Not set"}
                     </Link>
                     <span className="text-muted-foreground">
                       {fmt.format(a.at)} · {a.actor}

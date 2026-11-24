@@ -247,7 +247,7 @@ function PoolCard({ view, poolId, expanded }: { view: View; poolId: number; expa
   );
 }
 
-const BRACKET_STATUS = { projected: "Projected", set: "Seeds set", underway: "In progress", done: "Complete" } as const;
+const BRACKET_STATUS = { projected: "Waiting on results", set: "Seeds set", underway: "In progress", done: "Complete" } as const;
 
 function StageCard({ view, stage, expanded }: { view: View; stage: SnapStage; expanded: boolean }) {
   const [open, setOpen] = useState(expanded);
@@ -272,7 +272,7 @@ function StageCard({ view, stage, expanded }: { view: View; stage: SnapStage; ex
           extra={
             <>
               {count} teams{swiss && ` · ${stage.rounds} rounds`}
-              {status && <Badge variant={status === "projected" ? "warning" : status === "done" ? "success" : "secondary"}>{BRACKET_STATUS[status]}</Badge>}
+              {status && <Badge variant={status === "projected" ? "outline" : status === "done" ? "success" : "secondary"}>{BRACKET_STATUS[status]}</Badge>}
             </>
           }
         />

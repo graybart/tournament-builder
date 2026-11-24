@@ -12,7 +12,7 @@ import * as schema from "../schema";
 import type { Tx } from "../client";
 import { createDivision } from "../divisions";
 import { createGtClassic } from "../presets";
-import { proposeDraw, publishDraw, setDrawPairs, swissFinalOrder } from "../format";
+import { proposeDraw, publishDraw, setDrawPairs, sideLabels, swissFinalOrder, swissPlaceholders } from "../format";
 import { playMatch } from "../simulate";
 import { rng } from "@/engine/swissDraw";
 import { DEFAULT_SETTINGS } from "@/engine/types";
@@ -94,6 +94,20 @@ describe.skipIf(!url)("GT Classic format", () => {
         expect(m.workTeamId).toBe(loser);
       });
       for (const m of r1bAfter) await playMatch(tx, t.id, m.id, rand);
+
+      // No projected matchups: brackets fed by the unfinished Swiss/pools have no teams yet,
+      // and say what they wait on instead; undrawn Swiss rounds show as "Swiss 1-0 TBD".
+      const later = await tx.select().from(matches).where(inArray(matches.stageId, (await tx.select().from(stages).where(and(eq(stages.divisionId, division.id), inArray(stages.type, ["bracket"])))).map((s) => s.id)));
+      expect(later.some((m) => m.teamAId || m.teamBId)).toBe(false);
+      expect(later.some((m) => m.workTeamId)).toBe(false);
+      const open = await sideLabels(tx, t.id);
+      const gold1 = (await stageMatches(tx, "Gold", division.id)).ms[0]!;
+      expect(open.get(gold1.id)?.a).toMatch(/Swiss/);
+      const silverSf = (await stageMatches(tx, "Silver", division.id)).ms.find((m) => m.round === 2)!;
+      expect(open.get(silverSf.id)?.a).toMatch(/^Winner of M\d+$/);
+      const ph = await swissPlaceholders(tx, t.id);
+      expect(ph.map((p) => p.label)).toContain("Swiss 1-1 TBD");
+      expect(ph.filter((p) => p.round === 2).map((p) => p.label)).toEqual([...Array(4).fill("Swiss 0-1 TBD"), ...Array(4).fill("Swiss 1-0 TBD")]);
 
       // ---- Draw 1: 0-1 group plays first (2A), then 1-0 (2B); typed-in override works ----
       const d1 = await proposeDraw(tx, t.id, sw.stage.id, { seed: 1 });

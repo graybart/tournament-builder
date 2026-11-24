@@ -33,10 +33,17 @@ interface LiveProps {
   /** Hidden fields every form needs (tournament, division, which panel to reopen). */
   hidden: React.ReactNode;
   nameOf: (id: number | null) => string;
+  /** What open sides wait on ("Winner of M39"), by match id. */
+  openSides?: Map<number, { a?: string; b?: string; work?: string }>;
 }
 
-function MatchList({ v, ms, nameOf }: { v: FormatView; ms: Match[]; nameOf: (id: number | null) => string }) {
+function MatchList({ v, ms, nameOf, openSides }: { v: FormatView; ms: Match[]; nameOf: (id: number | null) => string; openSides?: LiveProps["openSides"] }) {
   const tz = v.tournament.timezone;
+  const side = (m: Match, k: "a" | "b") => {
+    const id = k === "a" ? m.teamAId : m.teamBId;
+    return id ? nameOf(id) : <span className="text-muted-foreground italic">{openSides?.get(m.id)?.[k] ?? "Not set"}</span>;
+  };
+  const work = (m: Match) => (m.workTeamId ? nameOf(m.workTeamId) : openSides?.get(m.id)?.work);
   return (
     <ul className="flex flex-col divide-y rounded-lg border text-sm">
       {ms.map((m) => (
@@ -45,12 +52,12 @@ function MatchList({ v, ms, nameOf }: { v: FormatView; ms: Match[]; nameOf: (id:
             <Badge variant="outline" className="mr-1.5">
               {m.label ?? `M${m.number}`}
             </Badge>
-            {nameOf(m.teamAId)} vs {nameOf(m.teamBId)}
+            {side(m, "a")} vs {side(m, "b")}
           </a>
           <span className="text-muted-foreground">
             {m.status === "final"
               ? formatSets(m.sets)
-              : `${v.courts.find((c) => c.id === m.courtId)?.name ?? "No court"} · ${formatTime(m.notBefore ?? m.estStart, tz)}${m.workTeamId ? ` · ref ${nameOf(m.workTeamId)}` : ""}`}
+              : `${v.courts.find((c) => c.id === m.courtId)?.name ?? "No court"} · ${formatTime(m.notBefore ?? m.estStart, tz)}${work(m) ? ` · ref ${work(m)}` : ""}`}
           </span>
         </li>
       ))}
@@ -68,7 +75,7 @@ export function swissAlert(s: Stage, v: FormatView): string | undefined {
   return undefined;
 }
 
-export function SwissLive({ s, v, hidden, nameOf }: LiveProps) {
+export function SwissLive({ s, v, hidden, nameOf, openSides }: LiveProps) {
   const cfg = s.config as SwissStageConfig;
   const ms = v.matches.filter((m) => m.stageId === s.id);
   const last = Math.max(0, ...ms.map((m) => m.round));
@@ -171,14 +178,14 @@ export function SwissLive({ s, v, hidden, nameOf }: LiveProps) {
       {Array.from({ length: last }, (_, i) => i + 1).map((r) => (
         <div key={r} className="flex flex-col gap-1">
           <h3 className="text-sm font-bold">Round {r}</h3>
-          <MatchList v={v} ms={ms.filter((m) => m.round === r)} nameOf={nameOf} />
+          <MatchList v={v} ms={ms.filter((m) => m.round === r)} nameOf={nameOf} openSides={openSides} />
         </div>
       ))}
 
       {order && order.rows.length > 0 && last > 0 && (
         <Collapsible className="rounded-lg border">
           <CollapsibleTrigger className="group flex w-full items-center justify-between p-3 text-left text-sm font-semibold">
-            {order.complete ? "Final order (feeds later stages)" : "Current order (projected)"}
+            {order.complete ? "Final order (feeds later stages)" : "Current order (not final yet)"}
             <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
           </CollapsibleTrigger>
           <CollapsibleContent className="border-t">
@@ -206,7 +213,7 @@ export function bracketAlert(s: Stage, v: FormatView): string | undefined {
   return n ? `${n} match${n > 1 ? "es" : ""} to review` : undefined;
 }
 
-export function BracketLive({ s, v, hidden, nameOf }: LiveProps) {
+export function BracketLive({ s, v, hidden, nameOf, openSides }: LiveProps) {
   const cfg = s.config as BracketStageConfig;
   const seeds = v.seeds.filter((x) => x.stageId === s.id);
   const ms = v.matches.filter((m) => m.stageId === s.id);
@@ -328,13 +335,13 @@ export function BracketLive({ s, v, hidden, nameOf }: LiveProps) {
 
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-bold">Matches</h3>
-        <MatchList v={v} ms={ms} nameOf={nameOf} />
+        <MatchList v={v} ms={ms} nameOf={nameOf} openSides={openSides} />
       </section>
     </div>
   );
 }
 
-export function PoolsLive({ s, v, nameOf }: LiveProps & { children?: React.ReactNode }) {
+export function PoolsLive({ s, v, nameOf, openSides }: LiveProps & { children?: React.ReactNode }) {
   const ms = v.matches.filter((m) => m.stageId === s.id);
   return (
     <div className="flex flex-col gap-2">
@@ -351,7 +358,7 @@ export function PoolsLive({ s, v, nameOf }: LiveProps & { children?: React.React
               </span>
             </CollapsibleTrigger>
             <CollapsibleContent className="border-t p-2">
-              <MatchList v={v} ms={ms.filter((m) => m.poolId === p.id)} nameOf={nameOf} />
+              <MatchList v={v} ms={ms.filter((m) => m.poolId === p.id)} nameOf={nameOf} openSides={openSides} />
             </CollapsibleContent>
           </Collapsible>
         ))}

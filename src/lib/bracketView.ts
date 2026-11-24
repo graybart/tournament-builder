@@ -91,7 +91,7 @@ export function buildBracketRounds(
       } else if (src?.kind === "winner" || src?.kind === "loser") {
         const f = byId.get(src.matchId);
         name = `${src.kind === "winner" ? "Winner" : "Loser"} of M${f?.number ?? "?"}`;
-      } else name = "TBD";
+      } else name = "Not set";
     }
     return {
       teamId,

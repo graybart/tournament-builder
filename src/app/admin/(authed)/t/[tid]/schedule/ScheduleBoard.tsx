@@ -39,9 +39,12 @@ export interface BoardMatch {
   workTeamId: number | null;
   teamA: string;
   teamB: string;
-  /** Team only reflects current standings (not settled yet). */
-  projectedA?: boolean;
-  projectedB?: boolean;
+  /** No team yet: the name is what the side waits on ("Winner of M39"). */
+  openA?: boolean;
+  openB?: boolean;
+  openWork?: boolean;
+  /** Start (actual or estimated), ms; for ordering placeholders. */
+  at?: number | null;
   work: string | null;
   time: string;
   notBeforeInput: string | null;
@@ -65,12 +68,24 @@ interface Props {
   undo: { label: string; actor: string; ago: string } | null;
   /** Site default match length (minutes). */
   defaultMinutes: number;
+  /** Swiss matches not drawn yet, at their held numbers. */
+  placeholders?: BoardPlaceholder[];
 }
 
-/** A team name; projected teams are grey italics (they follow current standings). */
-function TeamName({ name, projected }: { name: string; projected?: boolean }) {
-  return projected ? (
-    <span className="font-normal text-muted-foreground italic" title="Projected from current standings">
+export interface BoardPlaceholder {
+  number: number;
+  courtId: number | null;
+  /** "Swiss 1-1 TBD". */
+  label: string;
+  stage: string;
+  at: number | null;
+  time: string;
+}
+
+/** A team name; a side with no team yet shows its source in grey italics. */
+function TeamName({ name, open }: { name: string; open?: boolean }) {
+  return open ? (
+    <span className="font-normal text-muted-foreground italic">
       {name}
     </span>
   ) : (
@@ -78,7 +93,26 @@ function TeamName({ name, projected }: { name: string; projected?: boolean }) {
   );
 }
 
-export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaultMinutes }: Props) {
+/** A Swiss match that isn't drawn yet: read-only until the draw is published. */
+function PlaceholderCard({ p }: { p: BoardPlaceholder }) {
+  return (
+    <article className="rounded-xl border-2 border-dashed bg-card/60 p-3 text-sm" aria-label={`M${p.number}, not drawn yet`}>
+      <span className="flex w-full items-center justify-between gap-2">
+        <span className="font-bold">M{p.number}</span>
+        <Badge variant="secondary" className="max-w-28 truncate">
+          {p.stage}
+        </Badge>
+        <span className="font-semibold">{p.time}</span>
+      </span>
+      <span className="mt-1 block leading-snug text-muted-foreground italic">
+        {p.label} <span className="not-italic">vs</span> {p.label}
+      </span>
+      <span className="mt-1 block text-xs text-muted-foreground">Not drawn yet: fills in when the draw is published.</span>
+    </article>
+  );
+}
+
+export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaultMinutes, placeholders = [] }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [filter, setFilter] = useState<string>("all");
@@ -89,11 +123,26 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaul
   const [pending, startTransition] = useTransition();
 
   const columns = useMemo(() => {
-    const cols = courts.map((c) => ({ id: c.id as number | null, name: c.name, items: matches.filter((m) => m.courtId === c.id) }));
+    // Undrawn Swiss matches sit before the first match that starts after them.
+    const slot = (items: BoardMatch[], courtId: number | null) => {
+      const before = new Map<number, BoardPlaceholder[]>();
+      const end: BoardPlaceholder[] = [];
+      for (const p of placeholders.filter((x) => x.courtId === courtId)) {
+        const next = items.find((m) => (m.at ?? Infinity) > (p.at ?? Infinity));
+        if (next) before.set(next.id, [...(before.get(next.id) ?? []), p]);
+        else end.push(p);
+      }
+      return { before, end };
+    };
+    const cols = courts.map((c) => {
+      const items = matches.filter((m) => m.courtId === c.id);
+      return { id: c.id as number | null, name: c.name, items, ph: slot(items, c.id) };
+    });
     const loose = matches.filter((m) => m.courtId === null);
-    if (loose.length || selected !== null || dragging !== null) cols.push({ id: null, name: "No court", items: loose });
+    if (loose.length || selected !== null || dragging !== null || placeholders.some((p) => p.courtId === null))
+      cols.push({ id: null, name: "No court", items: loose, ph: slot(loose, null) });
     return cols;
-  }, [courts, matches, selected, dragging]);
+  }, [courts, matches, selected, dragging, placeholders]);
 
   const active = dragging ?? selected;
   const activeMatch = matches.find((m) => m.id === active) ?? null;
@@ -199,7 +248,7 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaul
           {columns.map((col) => (
             <section key={col.id ?? "none"} className="flex w-64 shrink-0 flex-col gap-2" aria-label={col.name}>
               <h3 className="sticky top-0 flex items-center justify-between rounded-lg bg-primary px-3 py-2 font-semibold text-primary-foreground">
-                {col.name} <span className="text-sm font-normal opacity-70">{col.items.length}</span>
+                {col.name} <span className="text-sm font-normal opacity-70">{col.items.length + [...col.ph.before.values()].flat().length + col.ph.end.length}</span>
               </h3>
               {col.items.map((m, i) => {
                 const prevId = col.items[i - 1]?.id;
@@ -207,6 +256,7 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaul
                 const dim = filter === "moved" ? !m.movedByHand : filter !== "all" && String(m.poolId) !== filter;
                 return (
                   <div key={m.id} className="flex flex-col gap-2">
+                    {col.ph.before.get(m.id)?.map((p) => <PlaceholderCard key={`ph-${p.number}`} p={p} />)}
                     {!isActive && prevId !== active && zone(col.id, m.id, "Place here")}
                     <article
                       id={`m-${m.id}`}
@@ -248,15 +298,12 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaul
                           </span>
                         </span>
                         <span className="leading-snug font-semibold">
-                          <TeamName name={m.teamA} projected={m.projectedA} /> <span className="font-normal text-muted-foreground">vs</span>{" "}
-                          <TeamName name={m.teamB} projected={m.projectedB} />
-                          {(m.projectedA || m.projectedB) && (
-                            <Badge variant="outline" className="ml-1.5 align-middle font-normal text-muted-foreground">
-                              Projected
-                            </Badge>
-                          )}
+                          <TeamName name={m.teamA} open={m.openA} /> <span className="font-normal text-muted-foreground">vs</span>{" "}
+                          <TeamName name={m.teamB} open={m.openB} />
                         </span>
-                        <span className="text-sm text-muted-foreground">Work: {m.work ?? "—"}</span>
+                        <span className="text-sm text-muted-foreground">
+                          Work: {m.openWork ? <span className="italic">{m.work}</span> : (m.work ?? "—")}
+                        </span>
                         <span className="flex flex-wrap gap-1">
                           {m.movedByHand && (
                             <Badge className="bg-link text-white">
@@ -284,6 +331,9 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaul
                   </div>
                 );
               })}
+              {col.ph.end.map((p) => (
+                <PlaceholderCard key={`ph-${p.number}`} p={p} />
+              ))}
               {col.items[col.items.length - 1]?.id !== active && zone(col.id, null, col.items.length ? "Place at end" : "Place here")}
             </section>
           ))}
@@ -395,7 +445,7 @@ function EditDialog({
               <Field key={k} className="gap-1.5">
                 <FieldLabel htmlFor={`edit-${k}`}>Team {i === 0 ? "A" : "B"}</FieldLabel>
                 <NativeSelect id={`edit-${k}`} name={k} defaultValue={(i === 0 ? match.teamAId : match.teamBId) ?? ""}>
-                  <NativeSelectOption value="">TBD</NativeSelectOption>
+                  <NativeSelectOption value="">{(i === 0 ? match.openA : match.openB) ? (i === 0 ? match.teamA : match.teamB) : "Not set"}</NativeSelectOption>
                   {teams.map((t) => (
                     <NativeSelectOption key={t.id} value={t.id}>
                       {t.name}

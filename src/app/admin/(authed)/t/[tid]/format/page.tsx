@@ -5,6 +5,8 @@ import { db } from "@/db/client";
 import { divisions, formatTemplates, matches } from "@/db/schema";
 import { getFormatView } from "@/db/formatView";
 import { getSiteSettings } from "@/db/site";
+import { sideLabels } from "@/db/format";
+import type { Tx } from "@/db/client";
 import { getDivisionContext } from "@/lib/division";
 import { EMPTY_PLAN, type FormatPlan } from "@/engine/plan";
 import { Flash } from "@/components/Flash";
@@ -45,7 +47,8 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
     name: x.name,
     savedAt: x.at.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: t.timezone }),
   }));
-  const nameOf = (id: number | null) => (id ? (v.allTeams.find((x) => x.id === id)?.name ?? "?") : "TBD");
+  const nameOf = (id: number | null) => (id ? (v.allTeams.find((x) => x.id === id)?.name ?? "?") : "Not set");
+  const openSides = await db.transaction((tx) => sideLabels(tx as unknown as Tx, t.id));
   const hasStages = v.stages.some((s) => s.type !== "pool") || v.matches.length > 0;
 
   // Built stages → the plan block they came from, so each stage's panel can show its live controls.
@@ -67,7 +70,7 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
         <input type="hidden" name="open" value={id} />
       </>
     );
-    const props = { s, v, hidden, nameOf };
+    const props = { s, v, hidden, nameOf, openSides };
     if (s.type === "swiss") live[id] = { node: <SwissLive {...props} />, alert: swissAlert(s, v) };
     else if (s.type === "bracket") live[id] = { node: <BracketLive {...props} />, alert: bracketAlert(s, v) };
     else

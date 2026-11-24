@@ -38,6 +38,12 @@ export interface SnapMatch {
   tag: string | null;
   /** This match's expected minutes, when it differs from the usual length. */
   min?: number | null;
+  /** What an open side or the work slot waits on ("Winner of M39", "3rd Swiss"). */
+  aLabel?: string | null;
+  bLabel?: string | null;
+  workLabel?: string | null;
+  /** A Swiss match not drawn yet (negative id, no teams), shown at its held number. */
+  ph?: boolean;
 }
 
 export interface SnapStage {

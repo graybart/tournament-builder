@@ -351,8 +351,18 @@ async function bracketStarted(tx: Tx, stageId: number) {
  * - ranked: lines are filled in ranking order, skipping manually placed teams.
  */
 async function writeAutoSeeds(tx: Tx, tournamentId: number, bracket: Stage, resetManual: boolean, resolver?: Resolver) {
-  const { seeds } = await computedSeeds(tx, tournamentId, bracket, resolver);
+  const r0 = resolver ?? (await buildResolver(tx, tournamentId));
+  const computed0 = await computedSeeds(tx, tournamentId, bracket, r0);
   const rows = await tx.select().from(bracketSeeds).where(eq(bracketSeeds.stageId, bracket.id)).orderBy(asc(bracketSeeds.seed));
+  // A line gets its team only once the results behind it are final: no projected matchups.
+  // Until then the line shows its source ("3rd Swiss", "1st Pool A").
+  const cfg0 = bracket.config as BracketStageConfig;
+  const settled = (seed: number) => {
+    if (cfg0.seeding !== "fixed") return computed0.complete;
+    const slot = rows.find((x) => x.seed === seed)?.slot;
+    return slot ? r0.decided(slot, { divisionId: bracket.divisionId, defaultStageId: cfg0.sourceStageId }) : true;
+  };
+  const seeds = computed0.seeds.map((c, i) => (c.teamId !== null && !settled(i + 1) ? { ...c, teamId: null } : c));
   const manualTeams = new Map(
     (resetManual ? [] : rows.filter((r) => r.source === "manual" && r.teamId)).map((r) => [r.teamId!, r.seed] as const),
   );
@@ -453,7 +463,8 @@ export async function propagateBrackets(tx: Tx, tournamentId: number) {
     const defaultStageId = (b.config as BracketStageConfig).sourceStageId ?? null;
     const updates = resolveBracket(ms.map(state), seedTeam, b.matchFormat, {
       others: r.matches.filter((m) => m.stageId !== b.id).map(state),
-      slotTeam: (slot) => r.resolve(slot, { divisionId: b.divisionId, defaultStageId }).teamId,
+      // Refs too: only a settled source names a team (no projected work teams).
+      slotTeam: (slot) => (r.decided(slot, { divisionId: b.divisionId, defaultStageId }) ? r.resolve(slot, { divisionId: b.divisionId, defaultStageId }).teamId : null),
     });
     for (const u of updates) {
       // Swiss teams are set by the draw; only their refs follow sources.
