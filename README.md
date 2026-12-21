@@ -214,22 +214,62 @@ either on adds an **Advanced Features** tab with a card per court holding whiche
     (e.g. `JG34KGN3`) or link, or any other app's live-score link. Viewers get a **Live score**
     button on the court page and in each match's menu. The app allows about 20 screens per code,
     so viewers open it in a new tab rather than as an embed. The admin card has an on-demand preview.
-  - **A scoreboard device (ESP32):** see below.
+  - **The court scoreboards, through the USB hub:** see below.
 
 Turning a feature off hides it from viewers and keeps the setup for later.
 
-### Scoreboard devices
+### Live scoring from the court scoreboards (USB hub)
 
-Each court can have a scoreboard device (e.g. an ESP32) that POSTs its state to
-`/api/scoreboard` with `Authorization: Bearer <court key>`. Create a court's key on the **Advanced Features** tab.
+Each court's Daktronics console has an ESP32 unit that sends the score over ESP-NOW to a hub ESP32,
+which plugs into the scorer's-desk laptop over USB (115200 baud). That is the only way live scores
+come in: there's no device key or public endpoint for scores.
 
-- **Body:** `{"left": 18, "right": 15, "set": 2, "sets": [{"left": 25, "right": 21}]}`.
-  `home/away` or `a/b` also work, and names and serving are optional.
-- **What the board means:** the board reports the court, not a match. It is shown on the court's current match for viewers.
-- **Score entry:** the score form offers **Use board scores**. You pick which side team A started on and whether teams switch sides.
-- **Polling:** public pages poll boards only while a board has reported in the last 2 minutes.
-- **Testing without hardware:** each court's device section has a simulator.
-- **Sample firmware:** `firmware/scoreboard-client` (PlatformIO, `src/main.cpp`).
+- **Setup:** give each court its **Hub court #** (the number its unit reports) on the Advanced
+  Features tab. Then open **Advanced Features → Open Hub** in Chrome or Edge on the laptop and click
+  **Connect hub**. The page reconnects by itself after a replug or reload (Web Serial). Other browsers
+  get a message instead; **Simulate hub** produces fake courts (with scorer mistakes) for testing.
+- **Path of a score:** the hub page reads the serial lines (`src/lib/hub/serial.ts`, `protocol.ts`).
+  It posts court messages to `POST /api/admin/t/<tid>/hub`, which needs a signed-in director.
+  - Score messages go immediately (batched every 0.5 s).
+  - Heartbeats go at most every 5 s per court, and only refresh "last heard" and fill gaps.
+- **No double counting:** each score is stored once per (court, boot, seq). A `reboot` starts a new
+  boot, so seq numbers can start over. The history lives in `court_score_events`, attached to a match,
+  and is pruned a day after the match is final.
+- **Sets:** the console's set number and sets-won are never trusted.
+  - `src/engine/setInference.ts` replays the score history against the match's format (targets,
+    win-by and cap per set, best-of or fixed sets).
+  - A set ends when a team reaches the target with the lead and the score then drops back toward
+    0–0. A one- or two-point drop is a correction.
+  - If points keep counting after a set has ended, the console wasn't reset: the next set is
+    counted from there and flagged.
+  - Raw console values and derived sets are both kept on the court's board (`court_boards`).
+- **Which match:** a court scores the match that's live on it, else the first unplayed one. When
+  a match is over and the console is reset, new points go to the next match. On the Hub page the
+  director can:
+  - pick another match, optionally moving the recorded points with it (for a match started early
+    or late)
+  - **Swap sides** (HOME/GUEST ↔ team A/B)
+  - go back to automatic
+- **Auto-live:** with **Settings → Start matches from the scoreboard** on (the default), a match
+  is marked Live at its first point. Results are **never** finalized automatically.
+- **Confirm result:** when a match is over on the scoreboard, the Hub page (and a banner on the
+  Scores tab) offers a pre-filled, editable result. Confirming saves it like any score entry.
+- **Notifications:** the bell next to the tournament name lists court problems and pops up new
+  ones. It polls every 5 s. Problems include:
+  - a reset without SET +1, or sets-won not updated
+  - a console that wasn't reset after a set, or was reset mid-set
+  - points after the match was over
+  - a next match that started before the last one was confirmed
+  - a hub court number with no court
+  - a live match's court silent for a minute
+
+  Each links to the court on the Hub page.
+- **Viewers:** matches being scored show a **LIVE** score on the court, schedule and team pages
+  (team A first). A court not heard from for 15 s shows as not live.
+  - While any scoreboard is reporting, the scores ride along with the page's normal update poll,
+    every 3 s and cached at Vercel for 2 s, so each phone makes one request, not two.
+  - Rough budget: 100 phones × 1 request / 3 s × 8 h ≈ 1 million requests a day. Check your
+    Vercel usage page if crowds are large.
 
 ## Interface (shadcn/ui)
 

@@ -190,9 +190,9 @@ export function MatchCard({
 }) {
   const winner = winnerSide(m);
   const stream = view.streamOf(m);
-  const { board: boardOf } = useLiveBoards();
-  // The court's scoreboard belongs to whatever is on court now (not tied to a match by the device).
-  const board = m.status !== "final" && m.courtId && view.nowAndNext(m.courtId).now?.id === m.id ? boardOf(m.courtId) : null;
+  // Live score from the court's scoreboard, when it's scoring this match (team A first).
+  const { forMatch } = useLiveBoards();
+  const board = forMatch(m);
   const side = (s: "a" | "b") => {
     const id = s === "a" ? m.a : m.b;
     const { name, placeholder } = view.slotName(m, s);
@@ -244,7 +244,12 @@ export function MatchCard({
       </div>
       {board && (
         <div className="flex items-center justify-between gap-2 border-b bg-live/5 px-3 py-1">
-          <BoardChip board={board} className="bg-transparent px-0" />
+          <span className="flex items-center gap-2">
+            <Badge variant="live" className="h-5 px-1.5 text-[10px]">
+              LIVE
+            </Badge>
+            <BoardChip board={board} className="bg-transparent px-0" />
+          </span>
           <span className="text-[11px] text-muted-foreground">Court scoreboard</span>
         </div>
       )}

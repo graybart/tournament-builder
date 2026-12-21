@@ -216,8 +216,15 @@ export default async function SettingsPage({
               id="liveScoreboards"
               name="liveScoreboards"
               label="Live scoreboards"
-              description="Show each court’s live score: from a scoreboard device on the court (e.g. an ESP32), or from another scoring app’s live page, like the iPhone Scoreboard app’s Live Display."
+              description="Show each court’s live score: from the court scoreboards through the USB hub at the scorer’s desk, or from another scoring app’s live page, like the iPhone Scoreboard app’s Live Display."
               defaultChecked={!!s.liveScoreboards}
+            />
+            <SwitchRow
+              id="autoLive"
+              name="autoLive"
+              label="Start matches from the scoreboard"
+              description="With live scoreboards on: when a court’s scoreboard records the first point of its match, mark that match Live (records the real start time). Results are never finalized automatically."
+              defaultChecked={s.autoLive !== false}
             />
             <SubmitButton className="self-start">Save advanced features</SubmitButton>
           </FieldGroup>

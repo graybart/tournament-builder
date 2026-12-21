@@ -113,11 +113,16 @@ export const courts = pgTable(
     boardKey: text(),
     /** Live score page from another scoreboard app (e.g. the iPhone "Scoreboard" app's Live Display link). */
     scoreUrl: text(),
+    /** The court number its scoreboard unit reports through the USB hub (set by hand; null = not on the hub). */
+    hubCourt: integer(),
   },
-  (t) => [index().on(t.tournamentId), uniqueIndex("courts_board_key").on(t.boardKey)],
+  (t) => [index().on(t.tournamentId), uniqueIndex("courts_board_key").on(t.boardKey), uniqueIndex("courts_hub_court").on(t.tournamentId, t.hubCourt)],
 );
 
-/** Latest state reported by each court's scoreboard device. Not tied to a match. */
+/**
+ * Each court's live scoreboard: the console's latest values, which match they belong to, and the
+ * sets worked out from the score history. One row per court.
+ */
 export const courtBoards = pgTable("court_boards", {
   courtId: integer()
     .primaryKey()
@@ -125,9 +130,74 @@ export const courtBoards = pgTable("court_boards", {
   tournamentId: integer()
     .notNull()
     .references(() => tournaments.id, { onDelete: "cascade" }),
+  /** What viewers see: the attached match's current set (left = HOME, right = GUEST) and finished sets. */
   state: jsonb().$type<BoardState>().notNull(),
+  /** Last time the court's unit was heard from (score or heartbeat). */
   receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  /** The match the console is scoring. */
+  matchId: integer().references(() => matches.id, { onDelete: "set null" }),
+  /** The director picked the match by hand; auto-attach leaves it alone until it's final. */
+  matchPinned: boolean().notNull().default(false),
+  /** HOME on the console is the match's team A. */
+  homeIsA: boolean().notNull().default(true),
+  /** Bumped when the unit reboots (its seq numbers start over). */
+  boot: integer().notNull().default(0),
+  /** Id of the last reboot message applied, so a retried post doesn't bump twice. */
+  rebootId: text(),
+  /** Raw console values from the latest message. */
+  raw: jsonb().$type<{ home: number; away: number; set: number; hs: number; as: number; seq?: number; hbSeq?: number }>(),
+  rssi: integer(),
+  hops: integer(),
+  /** Sets worked out from the score history (see engine/setInference). */
+  derived: jsonb().$type<import("@/engine/setInference").Derived>(),
 });
+
+/** Score changes from the hub, per court (and the match they were attached to). Pruned after the match is final. */
+export const courtScoreEvents = pgTable(
+  "court_score_events",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    courtId: integer()
+      .notNull()
+      .references(() => courts.id, { onDelete: "cascade" }),
+    matchId: integer().references(() => matches.id, { onDelete: "set null" }),
+    /** "<boot>:s:<seq>" for score messages, "<boot>:h:<seq>" for gaps filled from a heartbeat. Duplicates are ignored. */
+    key: text().notNull(),
+    home: integer().notNull(),
+    away: integer().notNull(),
+    set: integer(),
+    hs: integer(),
+    as: integer(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("court_score_events_key").on(t.courtId, t.key), index().on(t.matchId), index().on(t.tournamentId)],
+);
+
+/** Problems with a court's scoring for the director to fix, shown as admin notifications. */
+export const courtAlerts = pgTable(
+  "court_alerts",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    courtId: integer().references(() => courts.id, { onDelete: "cascade" }),
+    matchId: integer().references(() => matches.id, { onDelete: "cascade" }),
+    kind: text().notNull(),
+    /** Identifies the condition, so it's raised once and cleared when it goes away. */
+    key: text().notNull(),
+    message: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** The condition went away on its own (or was fixed). */
+    resolvedAt: timestamp({ withTimezone: true }),
+    /** The director dismissed it. */
+    dismissedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [uniqueIndex("court_alerts_key").on(t.tournamentId, t.key), index().on(t.tournamentId)],
+);
 
 export const teams = pgTable(
   "teams",

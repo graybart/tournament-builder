@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { SNAPSHOT_VERSION, type Snapshot } from "@/lib/snapshot";
 import { View } from "@/lib/publicView";
+import type { LiveBoard } from "@/components/useBoards";
 
 interface Live {
   snap: Snapshot;
@@ -15,6 +16,8 @@ interface Live {
   mounted: boolean;
   /** A court scoreboard reported recently (pages showing boards poll them only then). */
   boardsLive: boolean;
+  /** Live court scoreboards (from the same poll), by court. */
+  liveBoards: Map<number, LiveBoard>;
 }
 
 const Ctx = createContext<Live | null>(null);
@@ -48,6 +51,7 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
   const [behind, setBehind] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [boardsLive, setBoardsLive] = useState(false);
+  const [liveBoards, setLiveBoards] = useState<Map<number, LiveBoard>>(() => new Map());
   const revRef = useRef(initial.rev);
 
   useEffect(() => {
@@ -81,11 +85,13 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
       }
       inFlight = true;
       try {
-        const bucket = Math.floor(Date.now() / 5000);
+        // Shared 3-second buckets so phones hit the same CDN cache entry.
+        const bucket = Math.floor(Date.now() / 3000);
         const r = await fetch(`/api/t/${encodeURIComponent(slug)}/rev?b=${bucket}`);
         if (!r.ok) throw new Error(String(r.status));
-        const { rev, boards } = (await r.json()) as { rev: number; boards?: boolean };
+        const { rev, boards, live } = (await r.json()) as { rev: number; boards?: boolean; live?: LiveBoard[] };
         setBoardsLive(!!boards);
+        setLiveBoards(new Map((live ?? []).map((b) => [b.courtId, b])));
         if (rev !== revRef.current) {
           const s = await fetch(`/api/t/${encodeURIComponent(slug)}/snapshot?rev=${rev}&v=${SNAPSHOT_VERSION}`);
           if (!s.ok) throw new Error(String(s.status));
@@ -101,7 +107,8 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
         setBehind(false);
         setLastOk(new Date());
         setNow(new Date());
-        schedule(nextDelay(unchanged, Date.now() > endDay));
+        // Live scores: every 3 s while a court scoreboard is reporting.
+        schedule(boards ? 3000 : nextDelay(unchanged, Date.now() > endDay));
       } catch {
         setBehind(true);
         schedule(15_000);
@@ -138,6 +145,6 @@ export function LiveProvider({ initial, children }: { initial: Snapshot; childre
   }, [initial.tournament.slug, initial.tournament.endDate]);
 
   const view = useMemo(() => new View(snap, now), [snap, now]);
-  const value = useMemo(() => ({ snap, view, lastOk, online, behind, mounted, boardsLive }), [snap, view, lastOk, online, behind, mounted, boardsLive]);
+  const value = useMemo(() => ({ snap, view, lastOk, online, behind, mounted, boardsLive, liveBoards }), [snap, view, lastOk, online, behind, mounted, boardsLive, liveBoards]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

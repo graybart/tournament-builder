@@ -7,6 +7,9 @@ import { formatSets } from "@/engine/score";
 import { formatTime } from "@/lib/time";
 import { ScoresList, type ListMatch } from "./ScoresList";
 import { Card } from "@/components/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Radio } from "lucide-react";
+import { listAlerts } from "@/db/hub";
 import { SubNav } from "@/components/admin/SubNav";
 
 export const dynamic = "force-dynamic";
@@ -59,9 +62,29 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
       </>
     );
   }
+  // Matches the court scoreboards say are over but nobody has confirmed yet.
+  const waiting = t.settings.liveScoreboards
+    ? (await db.transaction((tx) => listAlerts(tx as unknown as Tx, t.id))).filter((a) => a.kind === "confirm" || a.kind === "unconfirmed")
+    : [];
   return (
     <div className="mx-auto max-w-xl">
       {nav}
+      {waiting.length > 0 && (
+        <Alert className="mb-4 border-live/40 bg-live/5">
+          <Radio className="text-live" />
+          <AlertTitle>
+            {waiting.length} match{waiting.length === 1 ? " is" : "es are"} over on the scoreboard, waiting for you to confirm
+          </AlertTitle>
+          <AlertDescription className="flex flex-col gap-1">
+            {waiting.map((a, i) => (
+              <span key={i}>{a.message}</span>
+            ))}
+            <a href={`/admin/t/${t.id}/advanced/hub`} className="font-semibold text-link underline-offset-2 hover:underline">
+              Confirm on the Hub page
+            </a>
+          </AlertDescription>
+        </Alert>
+      )}
       <ScoresList tid={t.id} courts={courts.map((c) => ({ id: c.id, name: c.name }))} matches={list} />
     </div>
   );

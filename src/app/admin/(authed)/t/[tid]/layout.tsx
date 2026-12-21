@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { notFound } from "next/navigation";
 import { getTournament } from "@/db/queries";
 import { AdminTabs } from "@/components/AdminTabs";
+import { CourtAlerts } from "@/components/admin/CourtAlerts";
 import { DivisionSwitcher } from "@/components/DivisionSwitcher";
 import { divisionCode, getDivisionContext } from "@/lib/division";
 import { db } from "@/db/client";
@@ -47,6 +48,7 @@ export default async function TournamentLayout({
             {t.isActive ? "Take off home page" : "Make live"}
           </SubmitButton>
         </form>
+        {t.settings.liveScoreboards && <CourtAlerts tid={t.id} />}
         <Button asChild variant="outline" size="sm">
           <Link href={`/${t.slug}`} target="_blank">
             Public site <ExternalLink />

@@ -162,6 +162,7 @@ export function ScoreForm({ tid, slug, courtId, match, format, onOpenMatch, onSa
       <BoardSuggestion
         slug={slug}
         courtId={courtId}
+        matchId={match.id}
         teamA={match.teamA}
         teamB={match.teamB}
         maxSets={rowCount}

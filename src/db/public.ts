@@ -15,6 +15,7 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 export async function getRevision(slug: string) {
   const [t] = await db
     .select({
+      id: tournaments.id,
       rev: tournaments.revision,
       updatedAt: tournaments.updatedAt,
       // Any court scoreboard reported in the last 2 minutes? Pages only poll boards when so.

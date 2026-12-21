@@ -134,8 +134,8 @@ export function GridView() {
                   style={{ width: LABEL_W }}
                 >
                   {shortCourt(c.name)}
-                  {board(c.id) && (
-                    <span className="rounded bg-live/10 px-1 text-[10px] font-bold text-live tabular-nums" title="Live court scoreboard">
+                  {board(c.id)?.matchId && (
+                    <span className="rounded bg-live/10 px-1 text-[10px] font-bold text-live tabular-nums" title="Live court scoreboard (HOME–GUEST)">
                       {board(c.id)!.state.left}–{board(c.id)!.state.right}
                     </span>
                   )}
@@ -223,12 +223,12 @@ function GridCard({ view, m, dim, found, compact }: { view: View; m: SnapMatch; 
 /** One court's queue: on now, coming up, completed. */
 export function CourtView({ courtId }: { courtId: number }) {
   const { view } = useLive();
-  const { board: boardOf } = useLiveBoards();
-  const board = boardOf(courtId);
+  const { forMatch } = useLiveBoards();
   const court = view.courtById.get(courtId);
   if (!court) return <Empty>Court not found.</Empty>;
   const q = view.courtQueue(courtId);
   const { now } = view.nowAndNext(courtId);
+  const live = q.map((m) => ({ m, b: forMatch(m) })).find((x) => x.b);
   const upcoming = q.filter((m) => m.status !== "final" && m !== now);
   const done = q.filter((m) => m.status === "final");
   return (
@@ -263,7 +263,7 @@ export function CourtView({ courtId }: { courtId: number }) {
       >
         {court.name}
       </PageTitle>
-      {board && <BoardPanel board={board} />}
+      {live && <BoardPanel board={live.b!} leftLabel={view.slotName(live.m, "a").name} rightLabel={view.slotName(live.m, "b").name} />}
       {now && (
         <section aria-labelledby="cn" className="flex flex-col gap-2">
           <SectionLabel id="cn">{now.status === "live" ? "On court now" : "Up next"}</SectionLabel>

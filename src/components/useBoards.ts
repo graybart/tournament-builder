@@ -7,6 +7,8 @@ export interface LiveBoard {
   courtId: number;
   state: BoardState;
   receivedAt: string;
+  matchId: number | null;
+  homeIsA: boolean;
 }
 
 /**

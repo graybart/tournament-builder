@@ -82,6 +82,8 @@ export interface TournamentSettings {
   streamLinks?: boolean;
   /** Advanced features: live court scoreboards (devices like an ESP32, or another scoring app's live page). */
   liveScoreboards?: boolean;
+  /** Mark a match Live when its court's console reports the first point (default on). */
+  autoLive?: boolean;
 }
 
 export const DEFAULT_SETTINGS: TournamentSettings = {
