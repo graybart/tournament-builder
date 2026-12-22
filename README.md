@@ -449,8 +449,8 @@ Updating later:
   Migrations only add things, so the old site keeps working in the meantime.
 - Changing `SESSION_SECRET` signs everyone out (admins, scorers and reporters).
 - **Name and icons:** admin, sign-in and score-reporting pages say **GT TournamentBuilder** and use the
-  gold "GT" tab icon (`src/lib/brand.ts`, `public/gt-icon.svg`). Public tournament pages carry the
-  event's name and icon (its logo, or its first letter); the app's name appears only in small print
+  gold "GT" tab icon (`src/lib/brand.ts`). Public tournament pages carry the
+  event's name and icon (its logo, or its first letter on gold, written into the page so browsers can't mix it up with the admin icon; `/favicon.ico` is the live tournament's too); the app's name appears only in small print
   (the About page and the bottom of Home).
 - **Upgrading from the shared password:** after migration `0014_accounts`, `/admin/login` asks for the old
   `ADMIN_PASSWORD` once to create your owner account; then add everyone else under **Accounts**.
