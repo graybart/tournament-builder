@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { ArrowLeftRight, ChevronDown, CircleAlert, Plug, Radio, Send, TerminalSquare, Unplug, Usb } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, CircleAlert, LogOut, MonitorSmartphone, Plug, Radio, Send, TerminalSquare, Unplug, Usb } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseLine, signalLevel, type HeartbeatMsg, type HubStatusMsg, type InfoMsg, type PostedMsg, type ScoreMsg } from "@/lib/hub/protocol";
 import { createHubConnection, serialSupported, type HubConnection, type HubConnState } from "@/lib/hub/serial";
@@ -17,7 +17,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { confirmResultAction, setCourtMatchAction, setSetSideAction } from "./actions";
+import { confirmResultAction, kickHubAction, setCourtMatchAction, setSetSideAction } from "./actions";
+import type { HubSessionView } from "@/db/hubSession";
 
 // ---------- server view (GET /api/admin/t/<tid>/hub) ----------
 
@@ -52,6 +53,19 @@ interface ServerView {
   courts: ServerCourt[];
   alerts: { id: number | null; kind: string; courtId: number | null; matchId: number | null; message: string; createdAt: string }[];
   teams: Record<string, string>;
+  /** Who has the hub connected (null: nobody right now). */
+  session: HubSessionView | null;
+}
+
+/** How often a page with the hub connected checks in, so others know it still has it. */
+const CHECK_IN_MS = 5000;
+
+function newClientId() {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
 }
 
 /** What the page heard from each hub court itself (straight from the USB stream). */
@@ -85,6 +99,15 @@ export function HubConsole({ tid, runner = false }: { tid: number; runner?: bool
   const [server, setServer] = useState<ServerView | null>(null);
   const [posting, setPosting] = useState<{ ok: boolean; at: number | null; error: string | null; queued: number }>({ ok: true, at: null, error: null, queued: 0 });
   const [, setTick] = useState(0);
+  /** Why this page let go of the hub (another computer has it, or an admin disconnected it). */
+  const [bumped, setBumped] = useState<string | null>(null);
+  const [kicking, startKick] = useTransition();
+  const clientId = useRef<string>("");
+  if (!clientId.current) clientId.current = newClientId();
+  const connState = useRef<HubConnState>("idle");
+  const infoRef = useRef<{ info: InfoMsg | null; status: HubStatusMsg | null; postedAt: number | null }>({ info: null, status: null, postedAt: null });
+  infoRef.current.info = hubInfo;
+  infoRef.current.status = hubStatus;
 
   const connRef = useRef<HubConnection | null>(null);
   const outbox = useRef<PostedMsg[]>([]);
@@ -132,6 +155,7 @@ export function HubConsole({ tid, runner = false }: { tid: number; runner?: bool
     const c = createHubConnection({
       onLine,
       onState: (s, detail) => {
+        connState.current = s;
         setConn(s);
         setConnDetail(detail ?? null);
         if (s === "connected") {
@@ -146,22 +170,48 @@ export function HubConsole({ tid, runner = false }: { tid: number; runner?: bool
     return () => c.dispose();
   }, [onLine, addLog]);
 
-  // Post court messages: scores right away (batched every 0.5 s), heartbeats throttled above.
+  // Post court messages: scores right away (batched every 0.5 s), heartbeats throttled above. While
+  // the hub is connected, also check in every few seconds so other computers see who has it.
   useEffect(() => {
     let inFlight = false;
     let backoffUntil = 0;
+    let lastCheckIn = 0;
     const t = setInterval(async () => {
-      if (inFlight || !outbox.current.length || Date.now() < backoffUntil) return;
+      const connected = connState.current === "connected";
+      const due = connected && Date.now() - lastCheckIn >= CHECK_IN_MS;
+      if (inFlight || (!outbox.current.length && !due) || Date.now() < backoffUntil) return;
       inFlight = true;
       const batch = outbox.current.slice(0, 300);
+      const { info, status, postedAt } = infoRef.current;
       try {
-        const r = await fetch(`/api/admin/t/${tid}/hub`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: batch }) });
+        const r = await fetch(`/api/admin/t/${tid}/hub`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            clientId: clientId.current,
+            messages: batch,
+            info: { fw: info?.fw, chan: info?.chan, up: status?.up, rx: status?.rx, postedAt: postedAt ? new Date(postedAt).toISOString() : null, queued: outbox.current.length },
+          }),
+        });
+        lastCheckIn = Date.now();
+        if (r.status === 409) {
+          const j = (await r.json().catch(() => ({}))) as { error?: string; reason?: string };
+          if (j.reason === "kicked" || j.reason === "held") {
+            // Someone else has the hub: let go of the port so the two computers don't fight over it.
+            outbox.current = [];
+            setBumped(j.error ?? "The hub is connected on another computer.");
+            await connRef.current?.disconnect();
+            setPosting({ ok: true, at: null, error: null, queued: 0 });
+            return;
+          }
+        }
         if (!r.ok) {
           const j = (await r.json().catch(() => ({}))) as { error?: string };
           throw new Error(r.status === 401 ? "Signed out. Sign in again in another tab; scores are kept and will be sent." : (j.error ?? `Server error ${r.status}`));
         }
         outbox.current.splice(0, batch.length);
-        setPosting({ ok: true, at: Date.now(), error: null, queued: outbox.current.length });
+        if (batch.length) infoRef.current.postedAt = Date.now();
+        setPosting({ ok: true, at: infoRef.current.postedAt, error: null, queued: outbox.current.length });
       } catch (e) {
         backoffUntil = Date.now() + 3000;
         // Don't let a long outage grow without bound: keep every score, but only the latest heartbeats.
@@ -177,7 +227,7 @@ export function HubConsole({ tid, runner = false }: { tid: number; runner?: bool
   // What the server made of it: matches, derived sets, alerts.
   const refresh = useCallback(async () => {
     try {
-      const r = await fetch(`/api/admin/t/${tid}/hub`, { cache: "no-store" });
+      const r = await fetch(`/api/admin/t/${tid}/hub?client=${encodeURIComponent(clientId.current)}`, { cache: "no-store" });
       if (r.ok) setServer((await r.json()) as ServerView);
     } catch {}
   }, [tid]);
@@ -190,6 +240,24 @@ export function HubConsole({ tid, runner = false }: { tid: number; runner?: bool
       clearInterval(tick);
     };
   }, [refresh]);
+
+  // Closing the tab lets go of the hub right away (otherwise others wait ~20 s).
+  useEffect(() => {
+    const bye = () => {
+      if (connState.current !== "connected") return;
+      navigator.sendBeacon?.(`/api/admin/t/${tid}/hub`, new Blob([JSON.stringify({ clientId: clientId.current, release: true })], { type: "application/json" }));
+    };
+    window.addEventListener("pagehide", bye);
+    return () => window.removeEventListener("pagehide", bye);
+  }, [tid]);
+
+  const release = () =>
+    fetch(`/api/admin/t/${tid}/hub`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: clientId.current, release: true }) })
+      .then(() => refresh())
+      .catch(() => {});
+
+  // Another page has the hub (and this one doesn't).
+  const elsewhere = server?.session && !server.session.mine && conn !== "connected" ? server.session : null;
 
   const send = (cmd: string) => {
     const c = cmd.trim();
@@ -204,12 +272,41 @@ export function HubConsole({ tid, runner = false }: { tid: number; runner?: bool
 
   return (
     <div className="flex flex-col gap-5">
+      {bumped && !elsewhere && conn !== "connected" && (
+        <Alert variant="warning">
+          <CircleAlert />
+          <AlertTitle>This computer let go of the hub</AlertTitle>
+          <AlertDescription>{bumped}</AlertDescription>
+        </Alert>
+      )}
       <ConnectionCard
         conn={conn}
         detail={connDetail}
         supported={supported}
-        onConnect={() => void connRef.current?.connect()}
-        onDisconnect={() => void connRef.current?.disconnect()}
+        elsewhere={elsewhere}
+        kick={
+          runner || !elsewhere
+            ? null
+            : {
+                pending: kicking,
+                run: () => {
+                  if (!window.confirm(`Disconnect ${elsewhere.name}’s computer from the hub? Live scores stop until the hub is connected again (here or there).`)) return;
+                  startKick(async () => {
+                    const r = await kickHubAction(tid);
+                    (r.ok ? toast.success : toast.error)(r.message);
+                    await refresh();
+                  });
+                },
+              }
+        }
+        onConnect={() => {
+          setBumped(null);
+          void connRef.current?.connect();
+        }}
+        onDisconnect={() => {
+          void connRef.current?.disconnect();
+          void release();
+        }}
         hubInfo={hubInfo}
         hubStatus={hubStatus}
         posting={posting}
@@ -349,6 +446,9 @@ function ConnectionCard(p: {
   conn: HubConnState;
   detail: string | null;
   supported: boolean;
+  /** The hub is connected on another computer: show that page's details instead of ours. */
+  elsewhere: HubSessionView | null;
+  kick: { pending: boolean; run: () => void } | null;
   onConnect: () => void;
   onDisconnect: () => void;
   hubInfo: InfoMsg | null;
@@ -362,7 +462,11 @@ function ConnectionCard(p: {
           <Usb className="size-5" /> Scoreboard hub
         </CardTitle>
         <CardAction>
-          <Badge variant={p.conn === "connected" ? "live" : p.conn === "unplugged" || p.conn === "error" ? "destructive" : "secondary"}>{STATE_TEXT[p.conn].toUpperCase()}</Badge>
+          {p.elsewhere ? (
+            <Badge variant="live">CONNECTED ELSEWHERE</Badge>
+          ) : (
+            <Badge variant={p.conn === "connected" ? "live" : p.conn === "unplugged" || p.conn === "error" ? "destructive" : "secondary"}>{STATE_TEXT[p.conn].toUpperCase()}</Badge>
+          )}
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -381,8 +485,28 @@ function ConnectionCard(p: {
           </Alert>
         )}
         {p.conn === "error" && p.detail && <p className="text-sm text-destructive">{p.detail}</p>}
+        {p.elsewhere && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-live/40 bg-live/5 p-3">
+            <MonitorSmartphone className="size-5 shrink-0 text-live" />
+            <span className="min-w-0 flex-1 text-sm">
+              <strong>
+                Connected on another computer logged in as {p.elsewhere.name}
+                {p.elsewhere.username ? ` (@${p.elsewhere.username})` : ""}.
+              </strong>
+              <span className="block text-muted-foreground">
+                {p.elsewhere.startedAt ? `Since ${new Date(p.elsewhere.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. ` : ""}
+                Everything below is live from that computer.
+              </span>
+            </span>
+            {p.kick && (
+              <Button type="button" variant="outline" size="sm" disabled={p.kick.pending} onClick={p.kick.run}>
+                <LogOut /> Kick them out
+              </Button>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
-          {p.supported && (p.conn === "connected" || p.conn === "connecting" ? (
+          {p.supported && !p.elsewhere && (p.conn === "connected" || p.conn === "connecting" ? (
             <Button type="button" variant="outline" onClick={p.onDisconnect}>
               <Unplug /> Disconnect
             </Button>
@@ -392,6 +516,18 @@ function ConnectionCard(p: {
             </Button>
           ))}
         </div>
+        {p.elsewhere ? (
+          // The holding page's own numbers, as of its last check-in.
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+            <Stat label="Firmware">{p.elsewhere.info?.fw ? `${p.elsewhere.info.fw}${p.elsewhere.info.chan != null ? ` · ch ${p.elsewhere.info.chan}` : ""}` : "—"}</Stat>
+            <Stat label="Hub uptime">{p.elsewhere.info?.up != null ? fmtUp(p.elsewhere.info.up) : "—"}</Stat>
+            <Stat label="Messages received">{p.elsewhere.info?.rx != null ? p.elsewhere.info.rx.toLocaleString() : "—"}</Stat>
+            <Stat label="Sending to server">
+              {p.elsewhere.info?.postedAt ? `OK · ${ago(new Date(p.elsewhere.info.postedAt).getTime())}` : "Waiting for scores"}
+              {p.elsewhere.info?.queued ? ` (${p.elsewhere.info.queued} queued)` : ""}
+            </Stat>
+          </dl>
+        ) : (
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
           <Stat label="Firmware">{p.hubInfo ? `${p.hubInfo.fw} · ch ${p.hubInfo.chan}` : "—"}</Stat>
           <Stat label="Hub uptime">{p.hubStatus ? fmtUp(p.hubStatus.up) : "—"}</Stat>
@@ -402,9 +538,10 @@ function ConnectionCard(p: {
             </span>
           </Stat>
         </dl>
+        )}
         {!p.posting.ok && p.posting.error && <p className="text-sm text-destructive">{p.posting.error}</p>}
         <p className="text-xs text-muted-foreground">
-          Keep this page open on the scorer&rsquo;s-desk laptop with the hub plugged in. Closing it stops live scores; reopening it picks up where it left off.
+          Only one computer has the hub at a time; others see the same live details. Keep this page open on the scorer&rsquo;s-desk laptop with the hub plugged in. Closing it stops live scores; reopening it picks up where it left off.
         </p>
       </CardContent>
     </Card>

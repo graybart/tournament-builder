@@ -489,3 +489,35 @@ export const scoreReports = pgTable(
   },
   (t) => [index().on(t.tournamentId, t.status), index().on(t.matchId)],
 );
+
+/**
+ * Which browser has the USB scoreboard hub connected for a tournament. One per tournament: other
+ * computers see who has it (and admins can disconnect them) but get the same court details.
+ */
+export const hubSessions = pgTable("hub_sessions", {
+  tournamentId: integer()
+    .primaryKey()
+    .references(() => tournaments.id, { onDelete: "cascade" }),
+  /** Random id of the page that holds the hub; null when nobody does. */
+  clientId: text(),
+  accountId: integer().references(() => accounts.id, { onDelete: "set null" }),
+  name: text().notNull().default(""),
+  username: text().notNull().default(""),
+  startedAt: timestamp({ withTimezone: true }),
+  lastSeenAt: timestamp({ withTimezone: true }),
+  /** A page an admin disconnected: it's told so on its next message and stops. */
+  kickedClientId: text(),
+  kickedBy: text(),
+  /** The hub's own status as the holding page last saw it (firmware, uptime, messages). */
+  info: jsonb().$type<HubSessionInfo>(),
+});
+
+export interface HubSessionInfo {
+  fw?: string;
+  chan?: number;
+  up?: number;
+  rx?: number;
+  /** When the holding page last sent scores to the server successfully. */
+  postedAt?: string | null;
+  queued?: number;
+}

@@ -264,6 +264,11 @@ come in: there's no device key or public endpoint for scores.
 - **Starting score:** a format's **Sets start at** (e.g. 4 for 4-4). A best-of-3's deciding set starts at
   0-0 unless "the deciding set also starts at 4-4" is checked. Scores are always entered as totals.
   The match page, the live scoreboard and the report form show it.
+- **One computer at a time:** the page with the hub connected checks in every few seconds. Anyone else
+  opening the Hub page sees "Connected on another computer logged in as …" with that computer's
+  hub details, and the same live courts (signal, console score, match being scored). Admins can
+  **Kick them out**: that page lets go of the hub within seconds and says who disconnected it. A
+  page that closes lets go at once; one that goes silent is released after 20 seconds.
 - **Scorers running the hub:** with **Settings → Scorers can run the hub** on, scorer accounts can
   keep the hub connected at `/report/<link>/hub` (e.g. a spare computer at the desk). They see
   everything but can't change which match a court scores, swap sides, confirm results or send

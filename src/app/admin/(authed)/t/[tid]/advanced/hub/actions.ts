@@ -1,5 +1,6 @@
 "use server";
 
+import { kickHub } from "@/db/hubSession";
 import { revalidatePath } from "next/cache";
 import { db, type Tx } from "@/db/client";
 import { bump } from "@/db/mutate";
@@ -73,4 +74,11 @@ export async function dismissAlertAction(tid: number, key: string) {
     },
     false,
   );
+}
+
+/** Disconnect whoever has the USB hub open on another computer (they're told on their next check-in). */
+export async function kickHubAction(tid: number): Promise<Result> {
+  const s = await requireAdmin(tid);
+  const name = await db.transaction((tx) => kickHub(tx as unknown as Tx, tid, s.name));
+  return { ok: true, message: name ? `Disconnected ${name}’s computer from the hub. You can connect it here now.` : "Nobody had the hub connected." };
 }
