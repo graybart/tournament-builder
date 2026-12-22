@@ -417,18 +417,26 @@ export class View {
 
   // ---------- futures ----------
 
-  /** What each finishing place of a pool leads to. */
+  /**
+   * What each finishing place of a pool leads to. Looks at every later stage of the division, not
+   * just the ones seeded straight from pool play: a play-in can take pool places as cross-pool picks
+   * ("Best pool winner") while its other lines come from the Swiss.
+   */
   placeFutures(poolId: number): PlaceFuture[] {
     const pool = this.poolById.get(poolId);
     if (!pool) return [];
-    const out: PlaceFuture[] = [];
-    const brackets = this.snap.stages
-      .filter((s) => s.sourceStageId === pool.stageId)
+    const poolStage = this.stageById.get(pool.stageId);
+    const poolCount = this.poolsOfStage(pool.stageId).length;
+    const later = this.snap.stages
+      .filter((s) => s.id !== pool.stageId && s.divisionId === poolStage?.divisionId && s.type !== "pool")
       .sort((a, b) => a.order - b.order || a.id - b.id);
+    const out: PlaceFuture[] = [];
     for (let place = 1; place <= pool.teamIds.length; place++) {
       let f: PlaceFuture = { place, stage: null, match: null, opponent: null, note: null };
-      for (const s of brackets) {
+      for (const s of later) {
+        const fromPools = s.sourceStageId === pool.stageId;
         if (s.type === "swiss") {
+          if (!fromPools) continue;
           f = { place, stage: s, match: null, opponent: null, note: "Swiss rounds" };
           break;
         }
@@ -439,8 +447,21 @@ export class View {
           f = { place, stage: s, match: m, opponent: m ? this.opponentOfSeed(m, fixed.seed) : null, note: null };
           break;
         }
+        // Cross-pool picks for this place ("Best pool winner", "2nd-best 2nd-place team").
+        const picks = seeds.filter((x) => x.slot?.kind === "bestOf" && x.slot.place === place && (x.slot.stageId ?? s.sourceStageId) === pool.stageId);
+        if (picks.length) {
+          const ms = picks.map((x) => this.matchOfSeed(s.id, x.seed)).filter((m): m is SnapMatch => !!m);
+          const where = ms.length ? `M${ms.map((m) => m.number).join(" or M")}, ` : "";
+          if (picks.length >= poolCount) {
+            // Every pool's team in this place gets a line; only which line depends on record.
+            f = { place, stage: s, match: null, opponent: null, note: `${where}by record vs. the other ${ordinal(place)}-place teams` };
+            break;
+          }
+          f = { place, stage: s, match: null, opponent: null, note: `${where}if among the best ${picks.length} ${ordinal(place)}-place teams` };
+          break;
+        }
         const e = s.entry;
-        if (!e) continue;
+        if (!fromPools || !e) continue;
         if (s.seeding !== "fixed" && place >= e.from && place <= e.to) {
           f = { place, stage: s, match: null, opponent: null, note: "seeded by record across pools" };
           break;

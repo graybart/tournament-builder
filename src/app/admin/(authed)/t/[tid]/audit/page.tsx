@@ -23,6 +23,8 @@ export default async function AuditPage({
   if (!view) notFound();
   const matchId = sp.match ? Number(sp.match) : undefined;
   const log = await getAuditLog(view.tournament.id, matchId);
+  // From the schedule, so a match with no edits yet still gets its number in the title.
+  const matchNumber = matchId ? (view.matches.find((m) => m.id === matchId)?.number ?? log[0]?.number) : undefined;
   const name = new Map(view.teams.map((x) => [x.id, x.name]));
   const tz = view.tournament.timezone;
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "numeric", minute: "2-digit", second: "2-digit" });
@@ -32,7 +34,7 @@ export default async function AuditPage({
     <div className="flex flex-col gap-4">
       <SubNav items={[{ href: `/admin/t/${view.tournament.id}/scores`, label: "Matches" }, { href: `/admin/t/${view.tournament.id}/audit`, label: "Log" }]} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">Score edit log{matchId && log[0] ? ` · M${log[0].number}` : ""}</h2>
+        <h2 className="text-lg font-bold">Score edit log{matchNumber ? ` · M${matchNumber}` : ""}</h2>
         {matchId && (
           <Button asChild variant="link" size="sm">
             <Link href={`/admin/t/${tid}/audit`}>Show all matches</Link>
