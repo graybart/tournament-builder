@@ -61,7 +61,7 @@ export default async function SettingsPage({
               id="locked"
               name="locked"
               label="Lock the schedule and format"
-              description="Blocks changes to the schedule, Tournament Builder, teams, courts, divisions and event settings, and deleting the tournament."
+              description="Blocks changes to the schedule, Format Builder, teams, courts, divisions and event settings, and deleting the tournament."
               defaultChecked={!!s.locked}
             />
             <SubmitButton className="self-start">Save lock</SubmitButton>
@@ -94,7 +94,7 @@ export default async function SettingsPage({
             <p className="text-sm text-muted-foreground">
               Pools, Swiss rounds, brackets, scoring and tiebreakers are all set up per division in the{" "}
               <a href={`/admin/t/${t.id}/format`} className="font-semibold text-link underline-offset-2 hover:underline">
-                Tournament Builder
+                Format Builder
               </a>
               .
             </p>
@@ -142,7 +142,7 @@ export default async function SettingsPage({
                 <Field>
                   <FieldLabel htmlFor="defaultMatchMinutes">Default minutes per match</FieldLabel>
                   <Input id="defaultMatchMinutes" name="defaultMatchMinutes" type="number" min={5} max={600} defaultValue={site.defaultMatchMinutes} />
-                  <FieldDescription>For time estimates when a match doesn’t set its own length (set per stage or round in the Tournament Builder, or per match on the Schedule tab).</FieldDescription>
+                  <FieldDescription>For time estimates when a match doesn’t set its own length (set per stage or round in the Format Builder, or per match on the Schedule tab).</FieldDescription>
                 </Field>
               </div>
             </FieldSet>

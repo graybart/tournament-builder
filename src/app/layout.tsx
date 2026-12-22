@@ -3,7 +3,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
-  title: { default: "Tournament", template: "%s · Tournament" },
+  title: { default: "Tournaments", template: "%s" },
   description: "Live schedules, standings, and brackets.",
 };
 

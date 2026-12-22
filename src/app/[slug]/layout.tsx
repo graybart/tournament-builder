@@ -9,7 +9,12 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const snap = await getPublicSnapshot((await params).slug);
   return snap
-    ? { title: { default: snap.tournament.name, template: `%s · ${snap.tournament.name}` }, description: `Schedules, standings and brackets for ${snap.tournament.name}.` }
+    ? {
+        title: { default: snap.tournament.name, template: `%s · ${snap.tournament.name}` },
+        description: `Schedules, standings and brackets for ${snap.tournament.name}.`,
+        // The tournament's own icon: its logo, else its letter tile.
+        icons: { icon: snap.tournament.logoUrl || `/${snap.tournament.slug}/favicon.svg` },
+      }
     : {};
 }
 

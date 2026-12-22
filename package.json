@@ -1,5 +1,6 @@
 {
   "name": "tournament-builder",
+  "description": "GT TournamentBuilder: club volleyball tournament schedules, standings, brackets and live scoring",
   "version": "0.1.0",
   "private": true,
   "type": "module",

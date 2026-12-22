@@ -1,6 +1,7 @@
-# Tournament Builder
+# GT TournamentBuilder
 
-Live schedules, pool standings, and brackets for club volleyball tournaments. Built with Next.js (App Router),
+GT TournamentBuilder runs club volleyball tournaments: live schedules, pool standings, Swiss rounds and
+brackets for viewers, plus the organizers' tools (Format Builder, schedule, scoring, live scoreboards). Built with Next.js (App Router),
 TypeScript, Tailwind, Drizzle ORM, and Postgres (Neon). Deploys to Vercel.
 
 ## Status
@@ -151,10 +152,10 @@ message lists them.
   round is generated at a time once the previous round is final; odd counts get a bye (never twice for the
   same team). Brackets can be seeded from the Swiss standings.
 
-## Formats (Tournament Builder)
+## Formats (the Format Builder)
 
-The admin tabs are Settings, Teams, Tournament Builder, Schedule, Scores (with the edit Log) and
-Boards. Everything about a division's format lives in the Tournament Builder: click a stage to set
+The admin tabs are Settings, Teams, Format Builder, Schedule, Scores (with the edit Log) and
+Boards. Everything about a division's format lives in the Format Builder: click a stage to set
 it up (**Setup**: who's in it, pools by snake or by hand, courts, times, scoring, refs) and, once
 built, to run it (**Live**: Swiss draws, pool standings and ties, bracket lines set by hand,
 matches to review). A banner lists stages that need you (e.g. "Round 2 is ready to draw").
@@ -447,6 +448,10 @@ Updating later:
   Neon (with the Neon `DATABASE_URL` in `.env.local`) **before** pushing, so the new code finds the new columns.
   Migrations only add things, so the old site keeps working in the meantime.
 - Changing `SESSION_SECRET` signs everyone out (admins, scorers and reporters).
+- **Name and icons:** admin, sign-in and score-reporting pages say **GT TournamentBuilder** and use the
+  gold "GT" tab icon (`src/lib/brand.ts`, `public/gt-icon.svg`). Public tournament pages carry the
+  event's name and icon (its logo, or its first letter); the app's name appears only in small print
+  (the About page and the bottom of Home).
 - **Upgrading from the shared password:** after migration `0014_accounts`, `/admin/login` asks for the old
   `ADMIN_PASSWORD` once to create your owner account; then add everyone else under **Accounts**.
 

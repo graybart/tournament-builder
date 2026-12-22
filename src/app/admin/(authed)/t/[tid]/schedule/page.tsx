@@ -179,7 +179,7 @@ export default async function SchedulePage({
               {multi && " Courts already used by another division’s pool play get these matches after theirs."}
             </>
           ) : (
-            <>Pool matches are generated here; Swiss and bracket matches come from the Tournament Builder. Removing pool matches leaves Swiss and bracket matches alone.</>
+            <>Pool matches are generated here; Swiss and bracket matches come from the Format Builder. Removing pool matches leaves Swiss and bracket matches alone.</>
           )
         }
       >

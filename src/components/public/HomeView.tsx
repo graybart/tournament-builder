@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_NAME } from "@/lib/brand";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronRight, Hash, Layers, Lock, MapPin, MonitorPlay, Radio, Star, Users } from "lucide-react";
@@ -35,6 +36,7 @@ export function HomeView() {
             <Lock /> Organizer sign in
           </Link>
         </Button>
+        <p className="-mt-3 self-center text-[11px] text-muted-foreground/80">{APP_NAME}</p>
       </div>
     </FoldProvider>
   );

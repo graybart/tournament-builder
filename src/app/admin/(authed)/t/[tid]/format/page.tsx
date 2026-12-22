@@ -101,7 +101,7 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
       <Flash ok={sp.ok} error={sp.error} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">Tournament Builder</h2>
+          <h2 className="text-xl font-bold">Format Builder</h2>
           <p className="max-w-3xl text-sm text-muted-foreground">
             Lay out the day as rounds. Each round holds stages — pools, a Swiss, or brackets. Click a stage to set it up: who&rsquo;s in it, courts, times, scoring and
             refs. Once it&rsquo;s built, the same panel&rsquo;s <strong>Live</strong> tab runs it: Swiss draws, pool ties, bracket lines.

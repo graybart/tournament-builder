@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_NAME } from "@/lib/brand";
 import Link from "next/link";
 import { CalendarDays, MapPin, MonitorPlay } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,7 @@ export function AboutView() {
       ) : (
         <Empty>More event information will be posted here.</Empty>
       )}
+      <p className="text-center text-xs text-muted-foreground">Schedules and results run on {APP_NAME}.</p>
     </div>
   );
 }

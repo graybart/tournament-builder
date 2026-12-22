@@ -12,7 +12,7 @@ export function AdminTabs({ tid, advanced = false }: { tid: number; advanced?: b
   const tabs = [
     { href: base, label: "Settings", icon: Settings, also: [] as string[] },
     { href: `${base}/teams`, label: "Teams", icon: Users, also: [] },
-    { href: `${base}/format`, label: "Tournament Builder", icon: Workflow, also: [`${base}/pools`, `${base}/brackets`] },
+    { href: `${base}/format`, label: "Format Builder", icon: Workflow, also: [`${base}/pools`, `${base}/brackets`] },
     { href: `${base}/schedule`, label: "Schedule", icon: CalendarClock, also: [] },
     { href: `${base}/scores`, label: "Scores", icon: ClipboardPen, also: [`${base}/audit`] },
     ...(advanced ? [{ href: `${base}/advanced`, label: "Advanced Features", icon: Sparkles, also: [`${base}/boards`] }] : []),

@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { login, setupOwner } from "../actions";
 import { accountCount } from "@/db/accounts";
+import { AppMark } from "@/components/AppMark";
+import { APP_ICON, APP_NAME } from "@/lib/brand";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
-export const metadata: Metadata = { title: "Sign in", robots: { index: false } };
+export const metadata: Metadata = { title: `Sign in · ${APP_NAME}`, icons: { icon: APP_ICON }, robots: { index: false } };
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; ok?: string; error?: string }> }) {
@@ -16,10 +18,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const setup = (await accountCount()) === 0;
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-4 py-10">
-      <div className="flex justify-center">
-        <span aria-hidden className="flex size-12 items-center justify-center rounded-xl bg-header text-xl font-black text-gold shadow-sm">
-          O
-        </span>
+      <div className="flex flex-col items-center gap-2">
+        <AppMark className="size-12 rounded-xl text-xl shadow-sm" />
+        <span className="text-lg font-bold">{APP_NAME}</span>
       </div>
       <Flash ok={sp.ok} error={sp.error} />
       {setup ? (
