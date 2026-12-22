@@ -161,7 +161,7 @@ matches to review). A banner lists stages that need you (e.g. "Round 2 is ready 
 
 The format builder describes a division's day as a **plan**: rounds of the day, each holding
 stages (pools, a Swiss, or brackets). Every team slot says where its team comes from: a division
-seed, a pool finish, a cross-pool pick ("better 1st"), a Swiss rank, the winner/loser of a match,
+seed, a pool finish, a cross-pool pick ("Best pool winner", "2nd-best 3rd-place team"), a Swiss rank, the winner/loser of a match,
 or a fixed team. Three views edit the same plan, and you can switch at any time:
 
 - **Rounds** (AES-style): cards per round; click a stage to edit it in a side panel.
@@ -311,23 +311,31 @@ at the bottom of the screen:
   - **Search**: teams, clubs, courts ("3", "court 3"), match numbers ("12", "M12", "PI2") and pools
   - **Live matches**: a grid of matches in progress with their live score
   - **Event info**: logo, dates, venue map link, and the About text (or the block's own text)
-  - **Sponsors**: logos with links, plus optional text
   - **Streams**: court streams, when stream links are on
   - **Custom blocks**: your own text. Text is **Markdown**; **Advanced mode** takes HTML + CSS,
-    shown in a sandboxed frame where scripts can't run.
+    shown in a sandboxed frame where scripts can't run. **Add sponsors block** (or **Insert sponsor
+    logo template** in advanced mode) starts a grid of sponsor logos to fill in. An old built-in
+    sponsors block turns into one of these automatically.
+  - Blocks fold away (Event info folds only its details; the name, dates and venue stay). Per block,
+    the organizer chooses whether it can fold and whether it starts folded; each visitor's browser
+    remembers what they opened or folded.
 - **Teams:** search; clubs expand to their teams; each team card shows its division, pool and
   place, record (match W-L, sets, point %), and when it next plays and works. Tap a team for its schedule
   inline (the team's name stays pinned while you scroll), or star a whole club.
 - **Divisions** (called **Schedule** when there's only one division): rounds ("R1 Pools", "R2 Brackets");
-  a card per pool or bracket with start time, format, courts and standings (**Show / Hide all standings**);
+  a card per pool or bracket with start time, format, courts and standings (folded at first; **Show / Hide all standings**);
   plus Teams and Standings tabs.
   Standings show every team's record and its final place once the brackets finish.
-- **Pool page:** standings (match W-L, set W-L, point %), schedule with work teams, results, and **Future**:
+- **Pool page:** standings (match W-L, set W-L, point %), schedule with work teams in time order (played
+  matches on top, tinted, with their set scores), and **Future**:
   where 1st, 2nd, 3rd… go next — with fixed bracket slots that's the actual match, time, court and opponent.
   Each section collapses (or **Expand all / Collapse all**), and a drop-down at the top jumps to any
   schedule in the division: every pool, the Swiss, play-ins and brackets.
-- **Bracket page:** a tree with connecting lines, scrolling sideways, a "Set scores" toggle, full screen, and
+- **Bracket page:** a tree with connecting lines, scrolling sideways, a "Show set scores" toggle, full screen, and
   the same schedule drop-down. Lines show what they wait on ("Winner of M39", "3rd Swiss") until decided.
+- **Match page** (`/<link>/matches/<id>`; tap any match, or ⋮ → Match details): the live scoreboard
+  in large type while it's on court, or the set scores; court, scheduled/started/ended times and length,
+  when the result was finalized (and corrected), work team, format, and its pool or bracket.
 - **Grid:** courts down the side, time across the top, each match placed at its time. Filter by day,
   division or team; zoom between 15- and 45-minute columns; a red line marks now. Each match's ⋮ menu links
   to the teams, its pool or bracket, the court, and the stream when there is one.

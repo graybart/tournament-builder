@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardList, EllipsisVertical, ExternalLink, LayoutList, MapPin, MonitorPlay, Radio, Volleyball } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardList, EllipsisVertical, Info, ExternalLink, LayoutList, MapPin, MonitorPlay, Radio, Volleyball } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { TeamRecord, View } from "@/lib/publicView";
 import { formatDayTime, formatTime } from "@/lib/time";
@@ -10,14 +10,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BoardChip } from "@/components/BoardDisplay";
 import { useLiveBoards } from "./useLiveBoards";
@@ -28,6 +21,7 @@ export function base(view: View) {
 
 export const hrefs = {
   team: (view: View, id: number) => `${base(view)}/teams/${id}`,
+  match: (view: View, id: number) => `${base(view)}/matches/${id}`,
   pool: (view: View, id: number) => `${base(view)}/pools/${id}`,
   stage: (view: View, id: number) => `${base(view)}/brackets/${id}`,
   division: (view: View, id: number) => `${base(view)}/divisions/${id}`,
@@ -50,9 +44,16 @@ export function shortCourt(name: string) {
 
 /** Where a match belongs: its pool or bracket page. */
 export function matchHome(view: View, m: SnapMatch): { href: string; label: string } {
-  if (m.poolId) return { href: hrefs.pool(view, m.poolId), label: `View ${view.poolById.get(m.poolId)?.name ?? "pool"}` };
+  if (m.poolId)
+    return {
+      href: hrefs.pool(view, m.poolId),
+      label: `View ${view.poolById.get(m.poolId)?.name ?? "pool"}`,
+    };
   const s = view.stageById.get(m.stageId);
-  return { href: hrefs.stage(view, m.stageId), label: `View ${s?.name ?? "bracket"}` };
+  return {
+    href: hrefs.stage(view, m.stageId),
+    label: `View ${s?.name ?? "bracket"}`,
+  };
 }
 
 /** Which side won a final match (null for splits and unfinished). */
@@ -96,6 +97,14 @@ export function MatchMenu({ view, m, className }: { view: View; m: SnapMatch; cl
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
+        {!m.ph && (
+          <DropdownMenuItem asChild>
+            <Link prefetch={false} href={hrefs.match(view, m.id)}>
+              <Info />
+              Match details
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuLabel>Match {m.number}</DropdownMenuLabel>
         {[m.a, m.b].map((id, i) =>
           id ? (
@@ -202,7 +211,7 @@ export function MatchCard({
       <div className={cn("flex min-h-10 items-center gap-2 px-3", mine && "bg-gold-soft/70", winner === s && "font-bold")}>
         <span className="min-w-0 flex-1 truncate">
           {id && !mine ? (
-            <TeamLink view={view} id={id}>
+            <TeamLink view={view} id={id} className="relative z-10">
               {name}
             </TeamLink>
           ) : (
@@ -218,16 +227,20 @@ export function MatchCard({
     <article
       aria-label={`Match ${m.number}`}
       className={cn(
-        "overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs",
+        "relative overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs transition-colors has-[>a:hover]:bg-accent/40",
+        // Played matches are tinted so what's coming stands out.
+        m.status === "final" && !m.ph && "bg-muted/50 text-muted-foreground",
         m.status === "live" && "border-live ring-1 ring-live/40",
         view.isUpdated(m) && m.status !== "live" && "border-warning",
       )}
     >
+      {/* The whole card opens the match page; links and buttons inside sit above it. */}
+      {!m.ph && <Link prefetch={false} href={hrefs.match(view, m.id)} className="absolute inset-0" aria-label={`Match ${m.number} details`} />}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b bg-muted/60 px-3 py-1.5 text-sm">
         <span className="font-bold">M{m.number}</span>
         <span className="font-semibold">{m.status === "live" ? "Now" : timeText(view, m)}</span>
         {showCourt && m.courtId && (
-          <Link prefetch={false} href={hrefs.court(view, m.courtId)} className="text-muted-foreground underline-offset-2 hover:underline">
+          <Link prefetch={false} href={hrefs.court(view, m.courtId)} className="relative z-10 text-muted-foreground underline-offset-2 hover:underline">
             {view.courtName(m.courtId)}
           </Link>
         )}
@@ -237,7 +250,7 @@ export function MatchCard({
             {view.label(m)}
           </span>
         )}
-        <span className="ml-auto flex items-center gap-1">
+        <span className="relative z-10 ml-auto flex items-center gap-1">
           <StatusBadges view={view} m={m} />
           {stream && <MonitorPlay className="size-4 text-link" aria-label="Streamed" />}
           <MatchMenu view={view} m={m} />
@@ -361,19 +374,37 @@ export function CollapseAll({ className }: { className?: string }) {
   );
 }
 
-/** A titled card. Inside a CollapseGroup (and given an id) its title opens and closes it. */
-export function Panel({ title, right, children, id, className }: { title: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; id?: string; className?: string }) {
+/**
+ * A titled card. Inside a CollapseGroup (and given an id) its title opens and closes it; `fold`
+ * does the same with state kept by the caller.
+ */
+export function Panel({
+  title,
+  right,
+  children,
+  id,
+  className,
+  fold,
+}: {
+  title: React.ReactNode;
+  right?: React.ReactNode;
+  children: React.ReactNode;
+  id?: string;
+  className?: string;
+  fold?: { open: boolean; toggle: () => void };
+}) {
   const g = useContext(CollapseContext);
-  const register = g?.register;
+  const register = fold ? undefined : g?.register;
   useEffect(() => (register && id ? register(id) : undefined), [register, id]);
-  const collapsible = !!g && !!id;
-  const open = !collapsible || !g!.closed.has(id!);
+  const collapsible = !!fold || (!!g && !!id);
+  const open = fold ? fold.open : !collapsible || !g!.closed.has(id!);
+  const toggle = () => (fold ? fold.toggle() : g!.toggle(id!));
   return (
     <Card aria-labelledby={id} className={cn(open ? "gap-3" : "gap-0", className)} role="region">
       <CardHeader className={cn(open && "border-b")}>
         <CardTitle id={id} className="text-base">
           {collapsible ? (
-            <button type="button" className="group flex w-full items-center gap-1.5 text-left" aria-expanded={open} onClick={() => g!.toggle(id!)}>
+            <button type="button" className="group flex w-full items-center gap-1.5 text-left" aria-expanded={open} onClick={toggle}>
               <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", !open && "-rotate-90")} aria-hidden />
               {title}
             </button>

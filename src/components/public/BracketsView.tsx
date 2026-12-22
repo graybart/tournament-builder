@@ -102,7 +102,7 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
     <div className="flex flex-wrap items-center gap-3">
       <div className="flex items-center gap-2">
         <Switch id={`set-scores-${full ? "f" : "p"}`} checked={setScores} onCheckedChange={setSetScores} />
-        <Label htmlFor={`set-scores-${full ? "f" : "p"}`}>Set scores</Label>
+        <Label htmlFor={`set-scores-${full ? "f" : "p"}`}>Show set scores</Label>
       </div>
       {!full && (
         <Button variant="outline" size="sm" onClick={() => setFull(true)}>

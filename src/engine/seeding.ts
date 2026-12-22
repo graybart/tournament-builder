@@ -125,13 +125,23 @@ export interface SlotNames {
   teamName?: (id: number) => string;
 }
 
-/** "1st Pool A", "Best 3rd #2", "5th Swiss", "Seed 7", "Winner of M31". */
+/**
+ * A team picked by comparing the same place across pools: "Best pool winner", "2nd-best pool
+ * winner", "Best 2nd-place team", "3rd-best 2nd-place team"…
+ */
+export function crossPoolLabel(place: number, rank: number): string {
+  const ordn = (k: number) => `${k}${k % 100 >= 11 && k % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][k % 10] ?? "th")}`;
+  const which = rank === 1 ? "Best" : `${ordn(rank)}-best`;
+  return place === 1 ? `${which} pool winner` : `${which} ${ordn(place)}-place team`;
+}
+
+/** "1st Pool A", "Best 3rd-place team", "5th Swiss", "Seed 7", "Winner of M31". */
 export function slotLabel(slot: BracketSlot, poolName: (id: number) => string, rankLabel = "Swiss", names: SlotNames = {}): string {
   switch (slot.kind) {
     case "place":
       return `${ordinal(slot.place)} ${poolName(slot.poolId)}`;
     case "bestOf":
-      return `Best ${ordinal(slot.place)} #${slot.rank}`;
+      return crossPoolLabel(slot.place, slot.rank);
     case "rank":
       return `${ordinal(slot.place)} ${slot.stageId && names.stageName ? names.stageName(slot.stageId) : rankLabel}`;
     case "seed":

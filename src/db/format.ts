@@ -7,7 +7,7 @@ import { recomputeEstimates, refreshMovedFlags, ScheduleError } from "./schedule
 import { nextMatchNumber, placeOnCourts, poolResults, propagateBrackets, stageIn, stagesOf, swissStandings } from "./brackets";
 import { buildBracket, outcome } from "@/engine/bracket";
 import { guardLines } from "@/engine/guard";
-import { seedFromPools, slotLabel } from "@/engine/seeding";
+import { crossPoolLabel, seedFromPools, slotLabel } from "@/engine/seeding";
 import { waveMatchRecords, type FormatPlan, type PlanSwiss } from "@/engine/plan";
 import type { StandingRow } from "@/engine/standings";
 import { swissPairings } from "@/engine/swiss";
@@ -161,10 +161,7 @@ export async function buildResolver(tx: Tx, tournamentId: number): Promise<Resol
     const sid = slot.kind === "rank" || slot.kind === "bestOf" ? stageFor(slot, ctx) : null;
     const sname = sid ? (stageById.get(sid)?.name ?? "Swiss") : "Swiss";
     if (slot.kind === "bestOf") {
-      const pd = sid ? poolData.get(sid) : null;
-      const n = pd?.results.length ?? 0;
-      // With two pools, "Best 1st #1" reads better as "Top 1st".
-      return n === 2 ? `${slot.rank === 1 ? "Better" : "Other"} ${ordinal(slot.place)}` : `Best ${ordinal(slot.place)} #${slot.rank}`;
+      return crossPoolLabel(slot.place, slot.rank);
     }
     return slotLabel(slot, (id) => poolName.get(id) ?? "?", sname, names);
   };

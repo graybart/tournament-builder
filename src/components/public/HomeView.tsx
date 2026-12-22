@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { CalendarDays, ChevronRight, Hash, Layers, Lock, MapPin, MonitorPlay, Radio, Star, Users } from "lucide-react";
-import { DEFAULT_HOME, blockTitle, type HomeBlock } from "@/lib/homeBlocks";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { CalendarDays, ChevronDown, ChevronRight, Hash, Layers, Lock, MapPin, MonitorPlay, Radio, Star, Users } from "lucide-react";
+import { DEFAULT_HOME, blockTitle, isCollapsible, type HomeBlock } from "@/lib/homeBlocks";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { View } from "@/lib/publicView";
 import { cn } from "@/lib/utils";
@@ -24,18 +24,59 @@ export function HomeView() {
   const { snap } = useLive();
   const blocks = (snap.tournament.home ?? DEFAULT_HOME).filter((b) => !b.hidden);
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="sr-only">{snap.tournament.name}</h1>
-      {blocks.map((b) => (
-        <Block key={b.id} block={b} />
-      ))}
-      <Button asChild variant="ghost" size="sm" className="self-center text-muted-foreground">
-        <Link href="/admin" prefetch={false}>
-          <Lock /> Organizer sign in
-        </Link>
-      </Button>
-    </div>
+    <FoldProvider slug={snap.tournament.slug}>
+      <div className="flex flex-col gap-4">
+        <h1 className="sr-only">{snap.tournament.name}</h1>
+        {blocks.map((b) => (
+          <Block key={b.id} block={b} />
+        ))}
+        <Button asChild variant="ghost" size="sm" className="self-center text-muted-foreground">
+          <Link href="/admin" prefetch={false}>
+            <Lock /> Organizer sign in
+          </Link>
+        </Button>
+      </div>
+    </FoldProvider>
   );
+}
+
+/** What this visitor opened or folded on the home page, by block id. Kept in this browser. */
+const FoldContext = createContext<{
+  saved: Record<string, boolean>;
+  set: (id: string, open: boolean) => void;
+} | null>(null);
+
+function FoldProvider({ slug, children }: { slug: string; children: React.ReactNode }) {
+  const key = `home-folds:${slug}`;
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  // Read after mount so the server render (organizer defaults) matches the first client render.
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? "{}");
+      if (v && typeof v === "object") setSaved(v);
+    } catch {}
+  }, [key]);
+  const set = useCallback(
+    (id: string, open: boolean) =>
+      setSaved((s) => {
+        const n = { ...s, [id]: open };
+        try {
+          localStorage.setItem(key, JSON.stringify(n));
+        } catch {}
+        return n;
+      }),
+    [key],
+  );
+  const value = useMemo(() => ({ saved, set }), [saved, set]);
+  return <FoldContext.Provider value={value}>{children}</FoldContext.Provider>;
+}
+
+/** Open/closed for a block: the visitor's last choice, else the organizer's default. Undefined when it can't fold. */
+function useFold(block: HomeBlock): { open: boolean; toggle: () => void } | undefined {
+  const ctx = useContext(FoldContext);
+  if (!ctx || !isCollapsible(block)) return undefined;
+  const open = ctx.saved[block.id] ?? !block.collapsed;
+  return { open, toggle: () => ctx.set(block.id, !open) };
 }
 
 function Block({ block }: { block: HomeBlock }) {
@@ -48,37 +89,54 @@ function Block({ block }: { block: HomeBlock }) {
       return <LiveBlock block={block} />;
     case "event":
       return <EventBlock block={block} />;
-    case "sponsors":
-      return <SponsorsBlock block={block} />;
     case "streams":
       return <StreamsBlock block={block} />;
     case "custom":
-      return block.content ? (
-        <Panel title={blockTitle(block)}>
-          <RichContent content={block.content} />
-        </Panel>
-      ) : null;
+      return block.content ? <CustomBlock block={block} /> : null;
   }
+}
+
+function CustomBlock({ block }: { block: HomeBlock }) {
+  const fold = useFold(block);
+  return (
+    <Panel title={blockTitle(block)} id={`home-${block.id}`} fold={fold}>
+      <RichContent content={block.content!} />
+    </Panel>
+  );
 }
 
 function FavoritesBlock({ block }: { block: HomeBlock }) {
   const { view, snap, mounted } = useLive();
   const { ids } = useFollow(snap.tournament.slug);
+  const fold = useFold(block);
   const teams = ids.filter((id) => view.teamById.has(id)).sort((a, b) => view.teamName(a).localeCompare(view.teamName(b)));
+  const heading = (
+    <>
+      <Star className="size-5 text-gold" fill="currentColor" /> {blockTitle(block)}
+      {mounted && teams.length > 0 && <span className="text-sm font-normal text-muted-foreground">({teams.length})</span>}
+    </>
+  );
   return (
     <section aria-labelledby="home-favorites" className="flex flex-col gap-2">
       <h2 id="home-favorites" className="flex items-center gap-2 text-lg font-bold">
-        <Star className="size-5 text-gold" fill="currentColor" /> {blockTitle(block)}
+        {fold ? (
+          <button type="button" className="flex items-center gap-2 text-left" aria-expanded={fold.open} onClick={fold.toggle}>
+            <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", !fold.open && "-rotate-90")} aria-hidden />
+            {heading}
+          </button>
+        ) : (
+          heading
+        )}
       </h2>
-      {!mounted ? (
+      {fold && !fold.open ? null : !mounted ? (
         <Skeleton className="h-20 w-full rounded-xl" />
       ) : teams.length ? (
         teams.map((id) => <FavoriteCard key={id} teamId={id} defaultOpen={false} />)
       ) : (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-card/60 px-6 py-6 text-center">
           <p className="max-w-sm text-sm text-muted-foreground">
-            Mark teams as favorites with the <Star className="inline size-4 text-gold" fill="currentColor" aria-label="star" /> and they&rsquo;ll show up here, with their
-            next match. Favorites stay on this device.
+            Mark teams as favorites with the <Star className="inline size-4 text-gold" fill="currentColor" aria-label="star" /> and they&rsquo;ll show up here, with their next
+            match. Favorites stay on this device.
           </p>
           <Button asChild size="sm" variant="outline">
             <Link prefetch={false} href={`${base(view)}/teams`}>
@@ -109,7 +167,13 @@ function search(view: View, raw: string): { label: string; hits: Hit[] }[] {
   const teams = view.snap.teams.filter((t) => has(t.name) || has(t.club)).sort((a, b) => a.name.localeCompare(b.name));
   groups.push({
     label: "Teams",
-    hits: teams.slice(0, 8).map((t) => ({ key: `t${t.id}`, href: hrefs.team(view, t.id), icon: Users, title: t.name, sub: [t.club, view.multi ? view.division(t.divisionId)?.name : ""].filter(Boolean).join(" · ") })),
+    hits: teams.slice(0, 8).map((t) => ({
+      key: `t${t.id}`,
+      href: hrefs.team(view, t.id),
+      icon: Users,
+      title: t.name,
+      sub: [t.club, view.multi ? view.division(t.divisionId)?.name : ""].filter(Boolean).join(" · "),
+    })),
   });
 
   // "3", "court 3", "ct 3" all find Court 3.
@@ -119,7 +183,13 @@ function search(view: View, raw: string): { label: string; hits: Hit[] }[] {
     label: "Courts",
     hits: courts.slice(0, 6).map((c) => {
       const { now } = view.nowAndNext(c.id);
-      return { key: `c${c.id}`, href: hrefs.court(view, c.id), icon: MapPin, title: c.name, sub: now && !now.ph ? `Now: M${now.number} · ${view.slotName(now, "a").name} vs ${view.slotName(now, "b").name}` : "Court schedule" };
+      return {
+        key: `c${c.id}`,
+        href: hrefs.court(view, c.id),
+        icon: MapPin,
+        title: c.name,
+        sub: now && !now.ph ? `Now: M${now.number} · ${view.slotName(now, "a").name} vs ${view.slotName(now, "b").name}` : "Court schedule",
+      };
     }),
   });
 
@@ -130,7 +200,7 @@ function search(view: View, raw: string): { label: string; hits: Hit[] }[] {
     label: "Matches",
     hits: matches.slice(0, 6).map((m) => ({
       key: `m${m.id}`,
-      href: m.courtId ? hrefs.court(view, m.courtId) : m.a ? hrefs.team(view, m.a) : base(view),
+      href: m.ph ? base(view) : hrefs.match(view, m.id),
       icon: Hash,
       title: `M${m.number}${m.tag ? ` (${m.tag})` : ""}: ${view.slotName(m, "a").name} vs ${view.slotName(m, "b").name}`,
       sub: [m.status === "final" ? "Final" : m.status === "live" ? "Live now" : timeText(view, m), m.courtId ? view.courtName(m.courtId) : ""].filter(Boolean).join(" · "),
@@ -140,8 +210,23 @@ function search(view: View, raw: string): { label: string; hits: Hit[] }[] {
   const schedules: Hit[] = [];
   for (const s of view.snap.stages) {
     if (s.type === "pool") {
-      for (const p of view.poolsOfStage(s.id)) if (has(p.name)) schedules.push({ key: `p${p.id}`, href: hrefs.pool(view, p.id), icon: Layers, title: p.name, sub: s.name });
-    } else if (has(s.name)) schedules.push({ key: `s${s.id}`, href: hrefs.stage(view, s.id), icon: Layers, title: s.name, sub: s.type === "swiss" ? "Swiss" : "Bracket" });
+      for (const p of view.poolsOfStage(s.id))
+        if (has(p.name))
+          schedules.push({
+            key: `p${p.id}`,
+            href: hrefs.pool(view, p.id),
+            icon: Layers,
+            title: p.name,
+            sub: s.name,
+          });
+    } else if (has(s.name))
+      schedules.push({
+        key: `s${s.id}`,
+        href: hrefs.stage(view, s.id),
+        icon: Layers,
+        title: s.name,
+        sub: s.type === "swiss" ? "Swiss" : "Bracket",
+      });
   }
   groups.push({ label: "Schedules", hits: schedules.slice(0, 6) });
   return groups.filter((g) => g.hits.length);
@@ -194,13 +279,23 @@ function LiveBlock({ block }: { block: HomeBlock }) {
   const { forMatch } = useLiveBoards();
   const live = snap.matches
     .filter((m) => m.status === "live")
-    .sort((a, b) => (snap.courts.findIndex((c) => c.id === a.courtId) - snap.courts.findIndex((c) => c.id === b.courtId)) || a.number - b.number);
+    .sort((a, b) => snap.courts.findIndex((c) => c.id === a.courtId) - snap.courts.findIndex((c) => c.id === b.courtId) || a.number - b.number);
   const next = view.sorted(snap.matches.filter((m) => m.status === "scheduled" && !m.ph && m.a && m.b))[0];
+  const fold = useFold(block);
   return (
-    <Panel title={<span className="flex items-center gap-2">{blockTitle(block)} {live.length > 0 && <Badge variant="live">{live.length} LIVE</Badge>}</span>}>
+    <Panel
+      id="home-live"
+      fold={fold}
+      title={
+        <span className="flex items-center gap-2">
+          {blockTitle(block)} {live.length > 0 && <Badge variant="live">{live.length} LIVE</Badge>}
+        </span>
+      }
+    >
       {!live.length ? (
         <p className="text-sm text-muted-foreground">
-          No matches in progress right now.{next ? ` Next up: M${next.number} at ${timeText(view, next)}${next.courtId ? ` on ${view.courtName(next.courtId)}` : ""}.` : ""}
+          No matches in progress right now.
+          {next ? ` Next up: M${next.number} at ${timeText(view, next)}${next.courtId ? ` on ${view.courtName(next.courtId)}` : ""}.` : ""}
         </p>
       ) : (
         <ul className="-mx-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -231,7 +326,11 @@ function LiveCard({ view, m, board }: { view: View; m: SnapMatch; board: ReturnT
     );
   };
   return (
-    <Link prefetch={false} href={m.courtId ? hrefs.court(view, m.courtId) : base(view)} className={cn("flex flex-col gap-1 rounded-xl border bg-card p-3 shadow-xs transition-colors hover:bg-accent", st && "border-live/40")}>
+    <Link
+      prefetch={false}
+      href={hrefs.match(view, m.id)}
+      className={cn("flex flex-col gap-1 rounded-xl border bg-card p-3 shadow-xs transition-colors hover:bg-accent", st && "border-live/40")}
+    >
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="font-bold text-foreground">{m.courtId ? shortCourt(view.courtName(m.courtId)) : "Court TBD"}</span>
         <span>M{m.number}</span>
@@ -250,12 +349,21 @@ function LiveCard({ view, m, board }: { view: View; m: SnapMatch; board: ReturnT
   );
 }
 
-const fmtDate = (d: string) => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+const fmtDate = (d: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${d}T12:00:00Z`));
 
 function EventBlock({ block }: { block: HomeBlock }) {
   const { snap } = useLive();
   const t = snap.tournament;
   const dates = t.startDate === t.endDate ? fmtDate(t.startDate) : `${fmtDate(t.startDate)} – ${fmtDate(t.endDate)}`;
+  const fold = useFold(block);
+  const hasDetails = !!(block.content || t.about.trim());
   return (
     <section aria-labelledby="home-event" className="overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="flex flex-col items-center gap-2 bg-header px-6 py-6 text-center text-header-foreground">
@@ -280,54 +388,38 @@ function EventBlock({ block }: { block: HomeBlock }) {
           </a>
         )}
       </div>
-      {(block.content || t.about.trim()) && (
-        <div className="p-4">{block.content ? <RichContent content={block.content} /> : <RichText text={t.about} />}</div>
+      {hasDetails && fold && (
+        <button
+          type="button"
+          aria-expanded={fold.open}
+          onClick={fold.toggle}
+          className={cn("flex min-h-11 w-full items-center gap-1.5 px-4 text-left text-sm font-semibold transition-colors hover:bg-accent/50", fold.open && "border-b")}
+        >
+          <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", !fold.open && "-rotate-90")} aria-hidden />
+          Event details
+        </button>
       )}
+      {hasDetails && (!fold || fold.open) && <div className="p-4">{block.content ? <RichContent content={block.content} /> : <RichText text={t.about} />}</div>}
     </section>
-  );
-}
-
-function SponsorsBlock({ block }: { block: HomeBlock }) {
-  const sponsors = block.sponsors ?? [];
-  if (!sponsors.length && !block.content) return null;
-  return (
-    <Panel title={blockTitle(block)}>
-      {sponsors.length > 0 && (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {sponsors.map((s, i) => {
-            const inner = s.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied URL, any host
-              <img src={s.logoUrl} alt={s.name || "Sponsor"} className="max-h-16 max-w-full object-contain" loading="lazy" />
-            ) : (
-              <span className="text-center font-bold">{s.name}</span>
-            );
-            return (
-              <li key={i}>
-                {s.url ? (
-                  <a href={s.url} target="_blank" rel="noopener noreferrer" className="flex h-24 items-center justify-center rounded-lg border bg-white p-3 transition-shadow hover:shadow-md" title={s.name}>
-                    {inner}
-                  </a>
-                ) : (
-                  <span className="flex h-24 items-center justify-center rounded-lg border bg-white p-3" title={s.name}>
-                    {inner}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {block.content && <RichContent content={block.content} className={cn(sponsors.length > 0 && "mt-3")} />}
-    </Panel>
   );
 }
 
 function StreamsBlock({ block }: { block: HomeBlock }) {
   const { view, snap } = useLive();
   const courts = snap.courts.filter((c) => c.stream);
+  const fold = useFold(block);
   if (!courts.length) return null;
   return (
-    <Panel title={blockTitle(block)} right={<Link prefetch={false} href={`${base(view)}/streams`} className="text-sm font-semibold text-link">All streams</Link>}>
+    <Panel
+      id="home-streams"
+      fold={fold}
+      title={blockTitle(block)}
+      right={
+        <Link prefetch={false} href={`${base(view)}/streams`} className="text-sm font-semibold text-link">
+          All streams
+        </Link>
+      }
+    >
       <ul className="flex flex-wrap gap-2">
         {courts.map((c) => (
           <li key={c.id}>

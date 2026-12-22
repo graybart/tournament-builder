@@ -144,7 +144,7 @@ describe("fixed slots", () => {
   it("labels slots", () => {
     const name = (id: number) => `Pool ${"ABC"[id - 1]}`;
     expect(slotLabel({ kind: "place", poolId: 2, place: 1 }, name)).toBe("1st Pool B");
-    expect(slotLabel({ kind: "bestOf", place: 3, rank: 2 }, name)).toBe("Best 3rd #2");
+    expect(slotLabel({ kind: "bestOf", place: 3, rank: 2 }, name)).toBe("2nd-best 3rd-place team");
     expect(slotLabel({ kind: "rank", place: 5 }, name)).toBe("5th Swiss");
   });
 
@@ -161,7 +161,7 @@ describe("fixed slots", () => {
     expect(resolveSlots(slots, results).map((r) => [r.teamId, r.label])).toEqual([
       [21, "1st Pool B"],
       [null, "4th Pool A"],
-      [13, "Best 3rd #1"],
+      [13, "Best 3rd-place team"],
     ]);
   });
 

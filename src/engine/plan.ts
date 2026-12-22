@@ -2,6 +2,7 @@
 // Phases (rounds of the day) hold blocks: pools, Swiss rounds, brackets. Every team slot says
 // where its team comes from. "Build" turns the plan into stages, pools and matches.
 // Pure — shared by the server (build) and the builder UI.
+import { crossPoolLabel } from "./seeding";
 import { buildBracket, roundName, type TemplateMatch } from "./bracket";
 import { orderPoolMatches } from "./schedule";
 import { waveOfGroups } from "./swissDraw";
@@ -76,7 +77,7 @@ export interface PlanPools {
   order: [number, number, number | null][] | null;
   format: MatchFormat;
   tiebreakers: TiebreakerKey[];
-  /** Comparing same-place teams across pools ("better 1st"). */
+  /** Comparing same-place teams across pools ("best pool winner"). */
   crossPool: TiebreakerKey[];
   /** Expected minutes per match (null = the site default). */
   minutes?: number | null;
@@ -255,8 +256,8 @@ export function srcLabel(src: Src, plan: FormatPlan, teamName: (id: number) => s
     case "bestOf": {
       const b = blockOf(plan, src.block);
       const n = b?.kind === "pools" ? b.poolCount : 0;
-      const which = n === 2 ? (src.rank === 1 ? "Better" : "Other") : `#${src.rank}`;
-      return n === 2 ? `${which} ${ord(src.place)} (${b?.name ?? "?"})` : `${ord(src.place)}-place ${which} (${b?.name ?? "?"})`;
+      void n;
+      return `${crossPoolLabel(src.place, src.rank)} (${b?.name ?? "?"})`;
     }
     case "rank":
       return `${ord(src.place)} ${blockOf(plan, src.block)?.name ?? "?"}`;
@@ -466,7 +467,7 @@ export function checkPlan(plan: FormatPlan, ctx: { seeds: number; teams: { id: n
     issues.push({ level: "warning", block: null, message: `Seed${missingSeeds.length > 1 ? "s" : ""} ${compactRange(missingSeeds)} ${missingSeeds.length > 1 ? "aren't" : "isn't"} in any stage.` });
   // Outputs nobody picks up (teams whose day ends there).
   for (const b of plan.blocks) {
-    // A cross-pool pick ("better 1st") takes that place from every pool.
+    // A cross-pool pick ("best pool winner") takes that place from every pool.
     const bestPlaces = new Set([...used.keys()].map((k) => JSON.parse(k) as Src).filter((s) => s.kind === "bestOf" && s.block === b.id).map((s) => (s as { place: number }).place));
     const loose = blockOutputs(plan, b).filter((s) => !used.has(srcKey(s)) && !(s.kind === "place" && bestPlaces.has(s.place)));
     const later = plan.blocks.some((x) => blockInputs(x).includes(b.id));

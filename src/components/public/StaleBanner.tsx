@@ -30,9 +30,9 @@ function useFreshness() {
   return { level, since, changed, online, mounted };
 }
 
-/** Compact status for the header: a pulsing dot and when data last changed. */
+/** Compact status for the header: a pulsing dot while the page is current (problems show as a banner instead). */
 export function LiveStatus() {
-  const { level, since, changed, mounted } = useFreshness();
+  const { level, since, mounted } = useFreshness();
   if (level !== "ok") return null;
   return (
     <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-header-foreground/85" title={mounted ? `Checked ${ago(since)}` : undefined}>
@@ -40,9 +40,7 @@ export function LiveStatus() {
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#4ade80] opacity-60" />
         <span className="relative inline-flex size-2 rounded-full bg-[#4ade80]" />
       </span>
-      <span>
-        Live<span className="hidden sm:inline"> · updated {changed}</span>
-      </span>
+      <span>Up to date</span>
     </span>
   );
 }
@@ -50,7 +48,7 @@ export function LiveStatus() {
 /** Full-width warning, shown only when data may be out of date. */
 export function StaleBanner() {
   const { level, since, changed, online } = useFreshness();
-  if (level === "ok") return <div role="status" aria-live="off" className="sr-only">Live, last change {changed}</div>;
+  if (level === "ok") return <div role="status" aria-live="off" className="sr-only">Up to date</div>;
   const styles = level === "amber" ? "bg-warning text-warning-foreground" : "bg-live text-live-foreground";
   let text: React.ReactNode;
   if (!online) text = <><strong>Offline.</strong> Showing scores as of {changed}; they may be out of date.</>;

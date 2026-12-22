@@ -29,6 +29,8 @@ export interface SnapMatch {
   sets: SetScore[];
   /** When a finalized score was last corrected. */
   changedAt: string | null;
+  /** When the result was first finalized. */
+  fin?: string | null;
   review: boolean;
   /** Match-specific stream link (overrides the court's). */
   stream: string | null;

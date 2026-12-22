@@ -226,7 +226,7 @@ function PoolsEditor({ b, onChange, options, ctx }: { b: PlanPools; onChange: (b
       <Section title="Pool standings order" hint="Ties left after these are flagged for you to decide.">
         <TiebreakerEditor id="pp-tb" value={b.tiebreakers} onChange={(tiebreakers) => set({ tiebreakers })} />
       </Section>
-      <Section title="Comparing pools" hint="Used for “better 1st”, “other 2nd”… across pools.">
+      <Section title="Comparing pools" hint="Used for “best pool winner”, “2nd-best 2nd-place team”… across pools.">
         <TiebreakerEditor id="pp-cp" value={b.crossPool} onChange={(crossPool) => set({ crossPool })} />
       </Section>
     </>

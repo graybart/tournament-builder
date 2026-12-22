@@ -91,7 +91,8 @@ export function DivisionView({ divisionId, initialTab, initialRound }: { divisio
   const current = rounds[round];
   // Standings start open when there are only a few cards; otherwise collapsed.
   const cardCount = current ? current.stages.reduce((n, s) => n + (s.type === "pool" ? view.poolsOfStage(s.id).length : 1), 0) : 0;
-  const isExpanded = expanded ?? cardCount <= 4;
+  // Standings start collapsed; viewers open the ones they want (or all at once).
+  const isExpanded = expanded ?? false;
 
   return (
     <div className="flex flex-col gap-3">

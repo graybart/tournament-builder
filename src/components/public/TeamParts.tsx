@@ -177,13 +177,13 @@ export function TeamFuture({ view, teamId }: { view: View; teamId: number }) {
 }
 
 /** Upcoming (plays and works) or finished matches for a team. */
-export function TeamMatches({ view, teamId, which }: { view: View; teamId: number; which: "upcoming" | "results" }) {
-  const duties = view.teamDuties(teamId).filter((d) => (which === "results" ? d.m.status === "final" && d.role === "play" : d.m.status !== "final"));
-  if (!duties.length) return <Empty>{which === "results" ? "No results yet." : "No more matches scheduled."}</Empty>;
-  const list = which === "results" ? duties.slice().reverse() : duties;
+/** A team's matches (playing and working) in time order; played ones are tinted and show their scores. */
+export function TeamMatches({ view, teamId }: { view: View; teamId: number }) {
+  const duties = view.teamDuties(teamId);
+  if (!duties.length) return <Empty>No matches scheduled yet.</Empty>;
   return (
     <ol className="flex flex-col gap-2">
-      {list.map(({ m, role }) => (
+      {duties.map(({ m, role }) => (
         <li key={`${m.id}-${role}`}>
           <MatchCard view={view} m={m} highlightTeamId={teamId} role={role === "work" ? "work" : undefined} />
         </li>
@@ -192,26 +192,19 @@ export function TeamMatches({ view, teamId, which }: { view: View; teamId: numbe
   );
 }
 
-/** Team detail as tabs: Schedule, Future, Results. Used inline, on the team page and in Favorites. */
-export function TeamSections({ view, teamId, defaultTab = "schedule" }: { view: View; teamId: number; defaultTab?: "schedule" | "future" | "results" }) {
-  const results = view.teamDuties(teamId).filter((d) => d.m.status === "final" && d.role === "play").length;
+/** Team detail as tabs: Schedule (everything, in order, with results) and Future. Used inline, on the team page and in Favorites. */
+export function TeamSections({ view, teamId, defaultTab = "schedule" }: { view: View; teamId: number; defaultTab?: "schedule" | "future" }) {
   return (
     <Tabs defaultValue={defaultTab}>
       <TabsList aria-label="Team details">
         <TabsTrigger value="schedule">Schedule</TabsTrigger>
         <TabsTrigger value="future">Future</TabsTrigger>
-        <TabsTrigger value="results">
-          Results{results ? <span className="text-muted-foreground tabular-nums">{results}</span> : null}
-        </TabsTrigger>
       </TabsList>
       <TabsContent value="schedule">
-        <TeamMatches view={view} teamId={teamId} which="upcoming" />
+        <TeamMatches view={view} teamId={teamId} />
       </TabsContent>
       <TabsContent value="future">
         <TeamFuture view={view} teamId={teamId} />
-      </TabsContent>
-      <TabsContent value="results">
-        <TeamMatches view={view} teamId={teamId} which="results" />
       </TabsContent>
     </Tabs>
   );

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, Eye, EyeOff, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { BLOCK_HELP, BLOCK_LABEL, DEFAULT_HOME, blockTitle, normalizeHome, type BlockContent, type HomeBlock, type Sponsor } from "@/lib/homeBlocks";
+import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, Eye, EyeOff, Handshake, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { BLOCK_LABEL, DEFAULT_HOME, blockTitle, canCollapse, isCollapsible, normalizeHome, sponsorTemplate, type BlockContent, type HomeBlock } from "@/lib/homeBlocks";
 import { cn } from "@/lib/utils";
 import { RichContent } from "@/components/RichContent";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -18,7 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
 /** Blocks whose text the organizer writes. */
-const HAS_CONTENT = new Set(["event", "sponsors", "custom"]);
+const HAS_CONTENT = new Set(["event", "custom"]);
 
 /**
  * Settings → Home page: reorder, hide and edit the public home page's blocks, and add custom
@@ -38,9 +38,17 @@ export function HomePageEditor({ tid, slug, initial, action }: { tid: number; sl
       n.splice(i + d, 0, b!);
       return n;
     });
-  const addCustom = () => {
+  const addCustom = (title = "New block", content: BlockContent = { format: "markdown", body: "" }) => {
     setReset(false);
-    setBlocks((bs) => [...bs, { id: `custom-${Date.now().toString(36)}`, type: "custom", title: "New block", content: { format: "markdown", body: "" } }]);
+    setBlocks((bs) => [
+      ...bs,
+      {
+        id: `custom-${Date.now().toString(36)}`,
+        type: "custom",
+        title,
+        content,
+      },
+    ]);
   };
 
   return (
@@ -61,13 +69,23 @@ export function HomePageEditor({ tid, slug, initial, action }: { tid: number; sl
         <ol className="flex flex-col gap-2">
           {blocks.map((b, i) => (
             <li key={b.id}>
-              <BlockRow block={b} first={i === 0} last={i === blocks.length - 1} onChange={(p) => set(i, p)} onMove={(d) => move(i, d)} onDelete={() => setBlocks((bs) => bs.filter((_, j) => j !== i))} />
+              <BlockRow
+                block={b}
+                first={i === 0}
+                last={i === blocks.length - 1}
+                onChange={(p) => set(i, p)}
+                onMove={(d) => move(i, d)}
+                onDelete={() => setBlocks((bs) => bs.filter((_, j) => j !== i))}
+              />
             </li>
           ))}
         </ol>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={addCustom}>
+          <Button type="button" variant="outline" size="sm" onClick={() => addCustom()}>
             <Plus /> Add custom block
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => addCustom("Sponsors", { format: "html", body: sponsorTemplate() })}>
+            <Handshake /> Add sponsors block
           </Button>
           <Button
             type="button"
@@ -118,31 +136,70 @@ function BlockRow({
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2 font-semibold">
               <span className="truncate">{blockTitle(block)}</span>
-              {block.type !== "custom" && block.title && <Badge variant="outline">{BLOCK_LABEL[block.type]}</Badge>}
+              {(block.type === "custom" || block.title) && <Badge variant="outline">{BLOCK_LABEL[block.type]}</Badge>}
               {block.hidden && <Badge variant="secondary">Hidden</Badge>}
               {block.content?.format === "html" && <Badge variant="outline">HTML</Badge>}
+              {isCollapsible(block) && block.collapsed && <Badge variant="secondary">Folded</Badge>}
             </span>
-            <span className="block truncate text-xs text-muted-foreground">{BLOCK_HELP[block.type]}</span>
           </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={block.hidden ? `Show ${blockTitle(block)}` : `Hide ${blockTitle(block)}`} onClick={() => onChange({ hidden: !block.hidden })}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={block.hidden ? `Show ${blockTitle(block)}` : `Hide ${blockTitle(block)}`}
+          onClick={() => onChange({ hidden: !block.hidden })}
+        >
           {block.hidden ? <EyeOff /> : <Eye />}
         </Button>
       </div>
       <CollapsibleContent className="flex flex-col gap-4 border-t p-3">
         <Field>
           <FieldLabel htmlFor={`title-${block.id}`}>Heading</FieldLabel>
-          <Input id={`title-${block.id}`} value={block.title ?? ""} placeholder={block.type === "event" ? "The event name" : BLOCK_LABEL[block.type]} onChange={(e) => onChange({ title: e.target.value })} maxLength={80} />
+          <Input
+            id={`title-${block.id}`}
+            value={block.title ?? ""}
+            placeholder={block.type === "event" ? "The event name" : BLOCK_LABEL[block.type]}
+            onChange={(e) => onChange({ title: e.target.value })}
+            maxLength={80}
+          />
         </Field>
-        {block.type === "sponsors" && <SponsorsEditor sponsors={block.sponsors ?? []} onChange={(sponsors) => onChange({ sponsors })} />}
         {HAS_CONTENT.has(block.type) && (
           <ContentEditor
             id={block.id}
             content={block.content}
-            hint={block.type === "event" ? "Leave empty to show the About text from Event settings." : block.type === "sponsors" ? "Optional text under the logos." : undefined}
+            hint={block.type === "event" ? "Leave empty to show the About text from Event settings." : undefined}
             onChange={(content) => onChange({ content })}
           />
+        )}
+        {canCollapse(block) && (
+          <div className="flex flex-col gap-2">
+            <span className="flex items-center gap-2 text-sm">
+              <Switch
+                id={`fold-${block.id}`}
+                checked={isCollapsible(block)}
+                onCheckedChange={(v) =>
+                  onChange({
+                    collapsible: v ? undefined : false,
+                    collapsed: v ? block.collapsed : undefined,
+                  })
+                }
+              />
+              <Label htmlFor={`fold-${block.id}`} className="font-normal">
+                {block.type === "event" ? "Visitors can fold away the details (name, dates and venue stay)" : "Visitors can fold this block away"}
+              </Label>
+            </span>
+            {isCollapsible(block) && (
+              <span className="flex items-center gap-2 text-sm">
+                <Switch id={`folded-${block.id}`} checked={!!block.collapsed} onCheckedChange={(v) => onChange({ collapsed: v || undefined })} />
+                <Label htmlFor={`folded-${block.id}`} className="font-normal">
+                  Folded by default
+                </Label>
+              </span>
+            )}
+            <FieldDescription>Each visitor&rsquo;s browser remembers what they opened or folded.</FieldDescription>
+          </div>
         )}
         {block.type === "custom" && (
           <Button type="button" variant="outline-destructive" size="sm" className="self-start" onClick={onDelete}>
@@ -179,8 +236,28 @@ function ContentEditor({ id, content, hint, onChange }: { id: string; content?: 
         onChange={(e) => update({ body: e.target.value })}
         rows={advanced ? 10 : 6}
         className={cn(advanced && "font-mono text-xs")}
-        placeholder={advanced ? "<style>.box{padding:12px;border-radius:8px;background:#eee}</style>\n<div class=\"box\">…</div>" : "**Parking** is in Lot B.\n\n- Doors open 7:30 AM\n- [Event rules](https://example.com/rules)"}
+        placeholder={
+          advanced
+            ? '<style>.box{padding:12px;border-radius:8px;background:#eee}</style>\n<div class="box">…</div>'
+            : "**Parking** is in Lot B.\n\n- Doors open 7:30 AM\n- [Event rules](https://example.com/rules)"
+        }
       />
+      {advanced && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            if (c.body.trim() && !window.confirm("Add the sponsor logo template below what's already here?")) return;
+            update({
+              body: c.body.trim() ? `${c.body.trimEnd()}\n\n${sponsorTemplate()}` : sponsorTemplate(),
+            });
+          }}
+        >
+          <Handshake /> Insert sponsor logo template
+        </Button>
+      )}
       <FieldDescription>
         {advanced
           ? "Styles, images and links work. Scripts don't run: the block is shown in a sandbox so a pasted snippet can't affect the rest of the site."
@@ -199,31 +276,6 @@ function ContentEditor({ id, content, hint, onChange }: { id: string; content?: 
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-function SponsorsEditor({ sponsors, onChange }: { sponsors: Sponsor[]; onChange: (s: Sponsor[]) => void }) {
-  const set = (i: number, patch: Partial<Sponsor>) => onChange(sponsors.map((s, j) => (j === i ? { ...s, ...patch } : s)));
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="text-sm font-semibold">Sponsors</span>
-      {sponsors.length === 0 && <p className="text-sm text-muted-foreground">No sponsors yet. The block stays hidden until you add one (or some text).</p>}
-      <ul className="flex flex-col gap-2">
-        {sponsors.map((s, i) => (
-          <li key={i} className="grid grid-cols-1 gap-2 rounded-md border p-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-            <Input aria-label={`Sponsor ${i + 1} name`} placeholder="Name" value={s.name} onChange={(e) => set(i, { name: e.target.value })} />
-            <Input aria-label={`Sponsor ${i + 1} logo URL`} placeholder="Logo image URL (https://…)" value={s.logoUrl} onChange={(e) => set(i, { logoUrl: e.target.value })} inputMode="url" />
-            <Input aria-label={`Sponsor ${i + 1} link`} placeholder="Website (https://…)" value={s.url} onChange={(e) => set(i, { url: e.target.value })} inputMode="url" />
-            <Button type="button" variant="ghost" size="icon" aria-label={`Remove sponsor ${i + 1}`} onClick={() => onChange(sponsors.filter((_, j) => j !== i))}>
-              <Trash2 />
-            </Button>
-          </li>
-        ))}
-      </ul>
-      <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => onChange([...sponsors, { name: "", logoUrl: "", url: "" }])}>
-        <Plus /> Add sponsor
-      </Button>
     </div>
   );
 }
