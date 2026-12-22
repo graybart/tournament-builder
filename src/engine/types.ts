@@ -18,8 +18,13 @@ export interface MatchFormat {
   /** Target points per set, e.g. [25, 25, 15]. Last value repeats if shorter than `sets`. */
   targets: number[];
   winBy: number;
-  /** Sets start at this score for both teams (e.g. 4 for "start at 4-4"). Scores are entered as totals. */
+  /**
+   * Sets start at this score for both teams (e.g. 4 for "start at 4-4"). Scores are entered as
+   * totals. A best-of-3 (or more) match's deciding set starts at 0-0 unless `startDecider` is on.
+   */
   startAt?: number;
+  /** The deciding set also starts at `startAt` (off: it starts at 0-0). */
+  startDecider?: boolean;
   /** Hard cap: a set ends when a team reaches this, even by 1 (e.g. 29). */
   cap?: number | null;
 }
@@ -82,6 +87,8 @@ export interface TournamentSettings {
   streamLinks?: boolean;
   /** Advanced features: live court scoreboards (devices like an ESP32, or another scoring app's live page). */
   liveScoreboards?: boolean;
+  /** Scorer accounts may keep the hub page running (they can't override or confirm anything). */
+  hubScorers?: boolean;
   /** Mark a match Live when its court's console reports the first point (default on). */
   autoLive?: boolean;
   /** Event-day lock: schedule, format, teams, courts and divisions can't change (scores, Swiss draws, bracket lines and hub overrides still can). */

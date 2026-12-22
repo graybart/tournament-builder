@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { matchResult, validateSets } from "../score";
+import { matchResult, setStart, validateSets } from "../score";
 import { DEFAULT_BEST_OF_3, DEFAULT_POOL_FORMAT } from "../types";
 
 describe("matchResult", () => {
@@ -48,5 +48,19 @@ describe("validateSets", () => {
 
   it("uses the deciding-set target (15) for set 3", () => {
     expect(validateSets([{ a: 20, b: 25 }, { a: 25, b: 20 }, { a: 15, b: 10 }], DEFAULT_BEST_OF_3).warnings).toEqual([]);
+  });
+});
+
+describe("setStart", () => {
+  const bo3 = { mode: "best_of" as const, sets: 3, targets: [25, 25, 15], winBy: 2, startAt: 4 };
+  it("starts every set at the format's start except a best-of-3's deciding set", () => {
+    expect([0, 1, 2].map((i) => setStart(bo3, i))).toEqual([4, 4, 0]);
+    expect(setStart({ ...bo3, startDecider: true }, 2)).toBe(4);
+    expect(setStart({ mode: "best_of", sets: 1, targets: [25], winBy: 2, startAt: 4 }, 0)).toBe(4);
+    expect(setStart({ mode: "fixed_sets", sets: 2, targets: [25, 25], winBy: 2 }, 1)).toBe(0);
+  });
+  it("doesn't warn about a deciding set below 4", () => {
+    expect(validateSets([{ a: 25, b: 20 }, { a: 20, b: 25 }, { a: 15, b: 3 }], bo3).warnings).toEqual([]);
+    expect(validateSets([{ a: 25, b: 3 }], bo3).warnings.length).toBe(1);
   });
 });

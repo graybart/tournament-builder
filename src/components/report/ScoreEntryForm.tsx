@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Loader2, Minus, Plus } from "lucide-react";
 import { matchResult, validateSets } from "@/engine/score";
 import type { MatchFormat, SetScore } from "@/engine/types";
-import { describeFormat } from "@/lib/formats";
+import { describeFormat, startText } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -156,6 +156,12 @@ export function ScoreEntryForm({
           </span>
         </div>
       </div>
+
+      {!!format.startAt && (
+        <p className="-mt-2 text-sm text-muted-foreground">
+          Enter each set&rsquo;s final score as shown on the scoreboard, including the {startText(format)!.replace(/^start /, "")} start (e.g. 25–19, not 21–15).
+        </p>
+      )}
 
       {sets.length > 0 && !allErrors.length && (
         <p className="text-center text-sm">

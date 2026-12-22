@@ -263,7 +263,7 @@ export function CourtView({ courtId }: { courtId: number }) {
       >
         {court.name}
       </PageTitle>
-      {live && <BoardPanel board={live.b!} leftLabel={view.slotName(live.m, "a").name} rightLabel={view.slotName(live.m, "b").name} />}
+      {live && <BoardPanel board={live.b!} leftLabel={view.slotName(live.m, "a").name} rightLabel={view.slotName(live.m, "b").name} format={live.m.fmt ?? view.stageById.get(live.m.stageId)?.format} />}
       {now && (
         <section aria-labelledby="cn" className="flex flex-col gap-2">
           <SectionLabel id="cn">{now.status === "live" ? "On court now" : "Up next"}</SectionLabel>

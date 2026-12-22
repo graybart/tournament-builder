@@ -171,8 +171,9 @@ export async function updateAdvancedFeatures(formData: FormData) {
   const streamLinks = formData.get("streamLinks") === "on";
   const liveScoreboards = formData.get("liveScoreboards") === "on";
   const autoLive = formData.get("autoLive") === "on";
+  const hubScorers = formData.get("hubScorers") === "on";
   await db.transaction(async (tx) => {
-    await tx.update(tournaments).set({ settings: { ...t.settings, streamLinks, liveScoreboards, autoLive } }).where(eq(tournaments.id, t.id));
+    await tx.update(tournaments).set({ settings: { ...t.settings, streamLinks, liveScoreboards, autoLive, hubScorers } }).where(eq(tournaments.id, t.id));
     await bump(tx, t.id);
   });
   revalidatePath(`/admin/t/${t.id}`, "layout");

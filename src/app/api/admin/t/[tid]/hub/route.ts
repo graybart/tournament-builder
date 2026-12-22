@@ -3,7 +3,7 @@ import { db, type Tx } from "@/db/client";
 import { teams, tournaments } from "@/db/schema";
 import { hubView, ingestHub, listAlerts } from "@/db/hub";
 import { bump } from "@/db/mutate";
-import { apiAdmin, unauthorized } from "@/lib/apiAuth";
+import { apiHubRunner, unauthorized } from "@/lib/apiAuth";
 import { validateMsg, type PostedMsg } from "@/lib/hub/protocol";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request, { params }: { params: Promise<{ tid: string }> }) {
   const tid = Number((await params).tid);
-  if (!(await apiAdmin(tid))) return unauthorized();
+  if (!(await apiHubRunner(tid))) return unauthorized();
   let body: { messages?: unknown };
   try {
     body = (await req.json()) as { messages?: unknown };
@@ -49,7 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ tid: st
 /** Everything the Hub page shows from the server: courts, attached matches, derived sets, alerts. */
 export async function GET(_req: Request, { params }: { params: Promise<{ tid: string }> }) {
   const tid = Number((await params).tid);
-  if (!(await apiAdmin(tid))) return unauthorized();
+  if (!(await apiHubRunner(tid))) return unauthorized();
   const out = await db.transaction(async (tx) => {
     const courts = await hubView(tx as unknown as Tx, tid);
     const alerts = await listAlerts(tx as unknown as Tx, tid);

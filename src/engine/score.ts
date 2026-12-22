@@ -1,6 +1,17 @@
 // Set and match scoring. Pure functions.
 import type { MatchFormat, SetScore } from "./types";
 
+/** Is set index i (0-based) the deciding set of a best-of-3 (or longer) match? */
+export function isDecidingSet(format: MatchFormat, i: number): boolean {
+  return format.mode === "best_of" && format.sets >= 3 && i === format.sets - 1;
+}
+
+/** The score both teams start set index i at (0-based): the format's start, but 0 for a deciding set. */
+export function setStart(format: MatchFormat, i: number): number {
+  const s = format.startAt ?? 0;
+  return s && isDecidingSet(format, i) && !format.startDecider ? 0 : s;
+}
+
 /** Target points for set index i (0-based); the last target repeats. */
 export function setTarget(format: MatchFormat, i: number): number {
   return format.targets[Math.min(i, format.targets.length - 1)] ?? 25;
@@ -72,7 +83,7 @@ export function validateSets(
     const target = setTarget(format, i);
     const hi = Math.max(s.a, s.b);
     const lo = Math.min(s.a, s.b);
-    const start = format.startAt ?? 0;
+    const start = setStart(format, i);
     const cap = format.cap ?? null;
     if (start > 0 && lo < start) {
       warnings.push(`Set ${n} (${hi}–${lo}): sets start at ${start}-${start}, so neither score should be below ${start}. Enter totals including the start.`);

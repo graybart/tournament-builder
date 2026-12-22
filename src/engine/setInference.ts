@@ -1,7 +1,7 @@
 // Work out a match's sets from the stream of scores a court's console reported.
 // Pure functions. The console's own set number and sets-won are never trusted for the result:
 // scorers forget SET +1 and forget to reset between sets. They're only compared, to flag problems.
-import { matchResult, setTarget } from "./score";
+import { matchResult, setStart, setTarget } from "./score";
 import type { MatchFormat } from "./types";
 
 /** One score change from the console (points in the set as displayed, home/away = HOME/GUEST). */
@@ -78,12 +78,14 @@ const toAB = (sets: HomeAway[]) => sets.map((s) => ({ a: s.home, b: s.away }));
  * two-point drop is a correction, not a reset.
  */
 export function inferSets(scores: ConsoleScore[], format: MatchFormat): Derived {
+  // Resets are recognized near the highest starting score; each set counts from its own start.
   const startAt = format.startAt ?? 0;
+  const start = (i: number) => setStart(format, i);
   const done: HomeAway[] = [];
   const issues: Issue[] = [];
   let base: HomeAway = { home: 0, away: 0 }; // console value where the current set started (not reset)
   let ended: { score: HomeAway; raw: HomeAway } | null = null; // current set reached its end condition
-  let cur: HomeAway = { home: startAt, away: startAt };
+  let cur: HomeAway = { home: start(0), away: start(0) };
   let prevRaw: HomeAway | null = null;
   let overAt: number | null = null;
   let nextMatchFrom: number | null = null;
@@ -142,10 +144,10 @@ export function inferSets(scores: ConsoleScore[], format: MatchFormat): Derived 
           set: done.length,
           message: `Set ${done.length} ended ${ended.score.home}–${ended.score.away}, but the console wasn't reset; set ${done.length + 1} is counted from there.`,
         });
-        base = { home: ended.raw.home - startAt, away: ended.raw.away - startAt };
+        base = { home: ended.raw.home - start(done.length), away: ended.raw.away - start(done.length) };
         ended = null;
       }
-    } else if (bigDrop && prevRaw && prevRaw.home + prevRaw.away > 2 * startAt + 4) {
+    } else if (bigDrop && prevRaw && prevRaw.home + prevRaw.away > 2 * start(done.length) + 4) {
       issues.push({
         kind: "midset_reset",
         set: done.length + 1,
@@ -174,7 +176,7 @@ export function inferSets(scores: ConsoleScore[], format: MatchFormat): Derived 
   const lastIdx = nextMatchFrom !== null ? nextMatchFrom - 1 : scores.length - 1;
   const last = lastIdx >= 0 ? scores[lastIdx]! : null;
   if (last && !over && !ended) {
-    const settled = current.home + current.away - 2 * startAt >= 3;
+    const settled = current.home + current.away - 2 * start(setNo - 1) >= 3;
     if (settled && last.set && last.set !== setNo)
       issues.push({ kind: "set_number", set: setNo, message: `Set ${setNo} is being played, but the console shows set ${last.set}.` });
     const wonH = done.filter((s) => s.home > s.away).length;

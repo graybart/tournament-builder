@@ -1,6 +1,6 @@
 "use client";
 
-import { describeFormat } from "@/lib/formats";
+import { describeFormat, startText } from "@/lib/formats";
 import Link from "next/link";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { ArrowRight, CircleCheck, CircleX, Loader2, TriangleAlert } from "lucide-react";
@@ -33,6 +33,8 @@ interface Props {
   tid: number;
   slug: string;
   courtId: number | null;
+  /** Live scoreboards are on for this tournament (otherwise there's no scoreboard section). */
+  liveScoreboards: boolean;
   match: {
     id: number;
     number: number;
@@ -55,7 +57,7 @@ interface Props {
 
 type Row = { a: string; b: string };
 
-export function ScoreForm({ tid, slug, courtId, match, format, onOpenMatch, onSaved }: Props) {
+export function ScoreForm({ tid, slug, courtId, liveScoreboards, match, format, onOpenMatch, onSaved }: Props) {
   const rowCount = format.sets;
   const [rows, setRows] = useState<Row[]>(() =>
     Array.from({ length: rowCount }, (_, i) => ({
@@ -155,10 +157,11 @@ export function ScoreForm({ tid, slug, courtId, match, format, onOpenMatch, onSa
         </div>
         <div className="text-sm text-muted-foreground">
           {describeFormat(format)}, win by {format.winBy}
-          {format.startAt ? ` · enter totals (sets start at ${format.startAt}-${format.startAt})` : ""}
+          {format.startAt ? ` · enter totals, including the ${startText(format)!.replace(/^start /, "")} start` : ""}
         </div>
       </Card>
 
+      {liveScoreboards && (
       <BoardSuggestion
         slug={slug}
         courtId={courtId}
@@ -171,6 +174,7 @@ export function ScoreForm({ tid, slug, courtId, match, format, onOpenMatch, onSa
           setPendingWarn(null);
         }}
       />
+      )}
 
       <Card>
         <CardContent>

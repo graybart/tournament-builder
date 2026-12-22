@@ -6,7 +6,7 @@ import type { Tx } from "./client";
 import { courtAlerts, courtBoards, courtScoreEvents, courts, divisions, matches, stages, tournaments } from "./schema";
 import { saveScore } from "./scores";
 import { inferSets, withSide, type ConsoleScore, type Derived } from "@/engine/setInference";
-import { formatSets } from "@/engine/score";
+import { formatSets, setStart } from "@/engine/score";
 import type { MatchFormat, SetScore } from "@/engine/types";
 import type { PostedMsg } from "@/lib/hub/protocol";
 import type { BoardState } from "@/lib/board";
@@ -219,7 +219,8 @@ export async function refreshCourt(tx: Tx, tournamentId: number, courtId: number
   // Auto-live (a tournament setting, on unless turned off): the first point starts the match.
   if (current && derived && current.status === "scheduled" && current.teamAId && current.teamBId) {
     const [t] = await tx.select({ settings: tournaments.settings }).from(tournaments).where(eq(tournaments.id, tournamentId));
-    const startAt = current.format.startAt ?? 0;
+    // Sets usually start at 4-4: tapping the console from 0-0 up to the start isn't a point played.
+    const startAt = setStart(current.format, 0);
     const played = derived.sets.length > 0 || derived.current.home + derived.current.away > 2 * startAt;
     if (t?.settings.autoLive !== false && played) {
       const [first] = await eventsOf(tx, courtId, current.id);

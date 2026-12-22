@@ -40,6 +40,7 @@ export default async function ScoreMatchPage({ params }: { params: Promise<{ tid
         tid={t.id}
         slug={t.slug}
         courtId={m.courtId}
+        liveScoreboards={!!t.settings.liveScoreboards}
         format={m.matchFormat ?? stage.matchFormat}
         match={{
           id: m.id,

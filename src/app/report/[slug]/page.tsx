@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
-import { ChevronRight, LogOut } from "lucide-react";
+import { ChevronRight, LogOut, Radio } from "lucide-react";
+import { apiHubRunner } from "@/lib/apiAuth";
 import { db, type Tx } from "@/db/client";
 import { scoreReports, tournaments } from "@/db/schema";
 import { getScheduleView } from "@/db/queries";
@@ -32,12 +33,23 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (!t) notFound();
   const r = t.settings.reporting ?? {};
   const who = await currentReporter(t);
+  // Scorers who may keep the USB hub running get a link to it.
+  const runner = await apiHubRunner(t.id);
+  const hubLink =
+    runner && runner.account.role === "scorer" ? (
+      <Button asChild variant="outline" className="self-start">
+        <Link href={`/report/${t.slug}/hub`}>
+          <Radio /> Run the live scoring hub
+        </Link>
+      </Button>
+    ) : null;
 
   if (!who) {
     return (
       <ReportShell title={t.name}>
         <Flash ok={sp.ok} error={sp.error} />
-        {!r.scorers && !r.password ? (
+        {hubLink}
+        {!r.scorers && !r.password && !hubLink ? (
           <Card className="items-center p-6 text-center text-sm text-muted-foreground">Only the organizers report scores for this event.</Card>
         ) : null}
         {r.password && (
@@ -142,6 +154,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       }
     >
       <Flash ok={sp.ok} error={sp.error} />
+      {hubLink}
       {!reportingOpen(r) && who.via === "admin" && (
         <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Only admins can report right now. Let others in under Settings → Score reporting.</p>
       )}

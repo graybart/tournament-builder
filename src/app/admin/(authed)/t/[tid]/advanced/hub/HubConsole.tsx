@@ -69,7 +69,11 @@ interface Heard {
 const HB_POST_MS = 5000;
 const LOG_MAX = 400;
 
-export function HubConsole({ tid }: { tid: number }) {
+/**
+ * `runner`: a scorer keeping the hub connected (e.g. an unattended computer). They see everything
+ * but can't change which match a court scores, swap sides, confirm results, or send device commands.
+ */
+export function HubConsole({ tid, runner = false }: { tid: number; runner?: boolean }) {
   const [conn, setConn] = useState<HubConnState>("idle");
   const [connDetail, setConnDetail] = useState<string | null>(null);
   const [supported, setSupported] = useState(true);
@@ -230,11 +234,17 @@ export function HubConsole({ tid }: { tid: number }) {
           <CircleAlert />
           <AlertTitle>No court has a Hub court # yet</AlertTitle>
           <AlertDescription>
-            Set each court&rsquo;s number on the{" "}
-            <a href={`/admin/t/${tid}/advanced`} className="font-semibold text-link underline-offset-2 hover:underline">
-              Advanced Features
-            </a>{" "}
-            tab first.
+            {runner ? (
+              "Ask an admin to set each court’s hub number (Advanced Features tab)."
+            ) : (
+              <>
+                Set each court&rsquo;s number on the{" "}
+                <a href={`/admin/t/${tid}/advanced`} className="font-semibold text-link underline-offset-2 hover:underline">
+                  Advanced Features
+                </a>{" "}
+                tab first.
+              </>
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -243,11 +253,11 @@ export function HubConsole({ tid }: { tid: number }) {
         {(server?.courts ?? [])
           .filter((c) => !!c.court.hubCourt)
           .map((c) => (
-            <CourtCard key={c.court.id} tid={tid} c={c} heard={heard.get(c.court.hubCourt!) ?? null} teamName={teamName} alerts={server!.alerts.filter((a) => a.courtId === c.court.id)} onChanged={refresh} />
+            <CourtCard key={c.court.id} tid={tid} runner={runner} c={c} heard={heard.get(c.court.hubCourt!) ?? null} teamName={teamName} alerts={server!.alerts.filter((a) => a.courtId === c.court.id)} onChanged={refresh} />
           ))}
       </div>
 
-      <DebugPanel connected={conn === "connected"} log={log} showJson={showJson} setShowJson={setShowJson} onSend={send} onClear={() => setLog([])} />
+      {!runner && <DebugPanel connected={conn === "connected"} log={log} showJson={showJson} setShowJson={setShowJson} onSend={send} onClear={() => setLog([])} />}
     </div>
   );
 }
@@ -427,6 +437,7 @@ function matchName(m: ServerMatch, teamName: (id: number | null) => string) {
 
 function CourtCard({
   tid,
+  runner,
   c,
   heard,
   teamName,
@@ -434,6 +445,7 @@ function CourtCard({
   onChanged,
 }: {
   tid: number;
+  runner: boolean;
   c: ServerCourt;
   heard: Heard | null;
   teamName: (id: number | null) => string;
@@ -499,7 +511,7 @@ function CourtCard({
           <NativeSelect
             id={`match-${c.court.id}`}
             value={b?.pinned && b.matchId ? String(b.matchId) : ""}
-            disabled={pending}
+            disabled={pending || runner}
             onChange={(e) => setMoveTo(e.target.value === "" ? null : Number(e.target.value))}
           >
             <NativeSelectOption value="">Automatic{attached && !b?.pinned ? `: ${matchName(attached, teamName)}` : ""}</NativeSelectOption>
@@ -514,7 +526,7 @@ function CourtCard({
           {!attached && <p className="text-sm text-muted-foreground">No match to score on this court (none left, or teams not known yet).</p>}
         </div>
 
-        {attached && d && <SetsTable tid={tid} courtId={c.court.id} match={attached} derived={d} teamName={teamName} pending={pending} run={run} />}
+        {attached && d && <SetsTable tid={tid} runner={runner} courtId={c.court.id} match={attached} derived={d} teamName={teamName} pending={pending} run={run} />}
 
         {alerts.filter((a) => a.kind !== "confirm" && a.kind !== "unconfirmed").length > 0 && (
           <ul className="flex flex-col gap-1.5">
@@ -537,9 +549,13 @@ function CourtCard({
               <span className="min-w-0 flex-1">
                 <strong>M{m.number}</strong> is over on the scoreboard: {w.derived.sets.map((s) => `${s.home}–${s.away}`).join(", ")}
               </span>
-              <Button type="button" size="sm" onClick={() => setConfirming({ match: m, derived: w.derived })}>
-                Confirm result
-              </Button>
+              {runner ? (
+                <span className="text-xs text-muted-foreground">An admin confirms it.</span>
+              ) : (
+                <Button type="button" size="sm" onClick={() => setConfirming({ match: m, derived: w.derived })}>
+                  Confirm result
+                </Button>
+              )}
             </div>
           );
         })}
@@ -611,6 +627,7 @@ function CourtCard({
  */
 function SetsTable({
   tid,
+  runner,
   courtId,
   match,
   derived,
@@ -619,6 +636,7 @@ function SetsTable({
   run,
 }: {
   tid: number;
+  runner: boolean;
   courtId: number;
   match: ServerMatch;
   derived: Derived;
@@ -647,7 +665,7 @@ function SetsTable({
                 {a} <strong>{ta}</strong> – <strong>{tb}</strong> {b}
               </span>
               <span className="text-xs text-muted-foreground">HOME: {aHome ? a : b}</span>
-              <Button
+              {!runner && <Button
                 type="button"
                 variant="outline"
                 size="sm"
@@ -657,16 +675,16 @@ function SetsTable({
                 onClick={() => run(() => setSetSideAction(tid, courtId, match.id, i, !aHome))}
               >
                 <ArrowLeftRight /> Switch
-              </Button>
+              </Button>}
             </li>
           );
         })}
       </ul>
       {derived.over && <p className="font-semibold text-live">Match over on the scoreboard.</p>}
       {rows.length === 1 && rows[0]!.s.home + rows[0]!.s.away === 0 && <p className="text-muted-foreground">No points yet.</p>}
-      <p className="text-xs text-muted-foreground">
-        HOME/GUEST follow the end of the court. When the teams change ends, press Switch on that set; later sets follow it.
-      </p>
+      {!runner && (
+        <p className="text-xs text-muted-foreground">HOME/GUEST follow the end of the court. When the teams change ends, press Switch on that set; later sets follow it.</p>
+      )}
     </div>
   );
 }

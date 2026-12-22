@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ChevronLeft, MonitorPlay } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
+import type { MatchFormat } from "@/engine/types";
 import type { View } from "@/lib/publicView";
 import { describeFormat } from "@/lib/formats";
 import { formatDayTime, formatTime } from "@/lib/time";
@@ -65,7 +66,7 @@ export function MatchView({ matchId }: { matchId: number }) {
       </PageTitle>
 
       {board && m.status !== "final" ? (
-        <BoardPanel board={board} leftLabel={view.slotName(m, "a").name} rightLabel={view.slotName(m, "b").name} />
+        <BoardPanel board={board} leftLabel={view.slotName(m, "a").name} rightLabel={view.slotName(m, "b").name} format={fmt} />
       ) : (
         <Scoreline view={view} m={m} />
       )}
@@ -106,6 +107,7 @@ export function MatchView({ matchId }: { matchId: number }) {
           </Row>
         )}
         {fmt && <Row label="Format">{describeFormat(fmt)}</Row>}
+        <Row label="Starting score">{fmt ? startLine(fmt) : "0-0"}</Row>
         <Row label="Part of">
           <Link prefetch={false} href={home.href} className="text-link underline-offset-2 hover:underline">
             {view.label(m)}
@@ -168,6 +170,13 @@ function Scoreline({ view, m }: { view: View; m: SnapMatch }) {
       )}
     </section>
   );
+}
+
+/** "4-4 each set" / "4-4 (set 3 at 0-0)" / "0-0". */
+function startLine(f: MatchFormat): string {
+  if (!f.startAt) return "0-0";
+  const decider = f.mode === "best_of" && f.sets >= 3 && !f.startDecider ? ` (set ${f.sets} at 0-0)` : f.sets > 1 ? " each set" : "";
+  return `${f.startAt}-${f.startAt}${decider}`;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {

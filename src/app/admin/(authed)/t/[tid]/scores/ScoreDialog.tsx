@@ -76,6 +76,7 @@ export function ScoreDialog({
             tid={data.tid}
             slug={data.slug}
             courtId={data.courtId}
+            liveScoreboards={data.liveScoreboards}
             format={data.format}
             match={data.match}
             onOpenMatch={onOpenMatch}

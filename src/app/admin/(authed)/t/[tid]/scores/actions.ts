@@ -83,6 +83,7 @@ export async function getScoreDialogAction(tid: number, matchId: number) {
     tid: t.id,
     slug: t.slug,
     courtId: m.courtId,
+    liveScoreboards: !!t.settings.liveScoreboards,
     format: m.matchFormat ?? stage.matchFormat,
     match: {
       id: m.id,

@@ -1,5 +1,7 @@
 "use client";
 
+import type { MatchFormat } from "@/engine/types";
+import { setStart } from "@/engine/score";
 import { Radio } from "lucide-react";
 import { boardSummary } from "@/lib/board";
 import { cn } from "@/lib/utils";
@@ -17,9 +19,10 @@ export function BoardChip({ board, className }: { board: LiveBoard; className?: 
 }
 
 /** Big scoreboard (court page): current set large, previous sets small. */
-export function BoardPanel({ board, leftLabel, rightLabel }: { board: LiveBoard; leftLabel?: string; rightLabel?: string }) {
+export function BoardPanel({ board, leftLabel, rightLabel, format }: { board: LiveBoard; leftLabel?: string; rightLabel?: string; format?: MatchFormat | null }) {
   const s = board.state;
   const setNo = s.set ?? (s.sets?.length ?? 0) + 1;
+  const start = format ? setStart(format, setNo - 1) : 0;
   const ago = Math.max(0, Math.round((Date.now() - new Date(board.receivedAt).getTime()) / 1000));
   const side = (label: string | undefined, score: number, serving: boolean) => (
     <div className="flex min-w-0 flex-1 flex-col items-center gap-1">
@@ -37,7 +40,8 @@ export function BoardPanel({ board, leftLabel, rightLabel }: { board: LiveBoard;
           <Radio className="size-3.5 animate-pulse" /> Live scoreboard
         </span>
         <span className="text-header-foreground/70">
-          Set {setNo} · {ago < 5 ? "just now" : `${ago}s ago`}
+          Set {setNo}
+          {start ? ` (started ${start}-${start})` : ""} · {ago < 5 ? "just now" : `${ago}s ago`}
         </span>
       </div>
       <div className="flex items-center gap-2">

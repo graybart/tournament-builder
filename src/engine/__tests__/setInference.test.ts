@@ -18,6 +18,27 @@ function play(from: [number, number], to: [number, number], extra: Partial<Conso
 }
 
 describe("inferSets", () => {
+  it("starts sets at 4-4 (tapped up from 0-0) but the deciding set at 0-0", () => {
+    const F: MatchFormat = { ...BO3, startAt: 4 };
+    const s = [
+      ...play([0, 0], [4, 4]),
+      ...play([4, 4], [25, 20]),
+      { home: 0, away: 0 },
+      ...play([0, 0], [4, 4]),
+      ...play([4, 4], [21, 25]),
+      { home: 0, away: 0 },
+      ...play([0, 0], [15, 9]),
+    ];
+    const d = inferSets(s, F);
+    expect(d.sets).toEqual([
+      { home: 25, away: 20 },
+      { home: 21, away: 25 },
+      { home: 15, away: 9 },
+    ]);
+    expect(d.over).toBe(true);
+    expect(d.issues).toEqual([]);
+  });
+
   it("reads a clean best-of-3 with resets and SET +1", () => {
     const s = [...play([0, 0], [25, 20], { set: 1 }), { home: 0, away: 0, set: 2 }, ...play([0, 0], [22, 25], { set: 2 }), { home: 0, away: 0, set: 3 }, ...play([0, 0], [15, 11], { set: 3 })];
     const d = inferSets(s, BO3);

@@ -240,7 +240,7 @@ export default async function SettingsPage({
           description="Turn on extras for this tournament. Each one you turn on adds its settings to the Advanced Features tab, court by court."
         >
           <input type="hidden" name="tid" value={t.id} />
-          <FieldGroup>
+          <FieldGroup className="group/adv">
             <SwitchRow
               id="streamLinks"
               name="streamLinks"
@@ -255,6 +255,8 @@ export default async function SettingsPage({
               description="Show each court’s live score: from the court scoreboards through the USB hub at the scorer’s desk, or from another scoring app’s live page, like the iPhone Scoreboard app’s Live Display."
               defaultChecked={!!s.liveScoreboards}
             />
+            {/* Only matters with live scoreboards; follows that switch as you flip it. */}
+            <div className="group-has-[#liveScoreboards[data-state=unchecked]]/adv:hidden">
             <SwitchRow
               id="autoLive"
               name="autoLive"
@@ -262,6 +264,21 @@ export default async function SettingsPage({
               description="With live scoreboards on: when a court’s scoreboard records the first point of its match, mark that match Live (records the real start time). Results are never finalized automatically."
               defaultChecked={s.autoLive !== false}
             />
+            </div>
+            <div className="group-has-[#liveScoreboards[data-state=unchecked]]/adv:hidden">
+              <SwitchRow
+                id="hubScorers"
+                name="hubScorers"
+                label="Scorers can run the hub"
+                description={
+                  <>
+                    Scorer accounts (Settings → People) can open the hub page at /report/{t.slug}/hub and keep it running, for example on a spare computer at the
+                    scorer&rsquo;s desk. They can&rsquo;t change which match a court scores, swap sides, confirm results or send device commands.
+                  </>
+                }
+                defaultChecked={!!s.hubScorers}
+              />
+            </div>
             <SubmitButton className="self-start">Save advanced features</SubmitButton>
           </FieldGroup>
         </Section>

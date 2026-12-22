@@ -10,8 +10,15 @@ export function describeFormat(f: MatchFormat): string {
         ? `1 set to ${f.targets[0] ?? 25}`
         : `Best of ${f.sets} (${t})`
       : `${f.sets} set${f.sets === 1 ? "" : "s"} to ${t}`;
-  const extras = [f.startAt ? `start ${f.startAt}-${f.startAt}` : null, f.cap ? `cap ${f.cap}` : null].filter(Boolean);
+  const extras = [startText(f), f.cap ? `cap ${f.cap}` : null].filter(Boolean);
   return extras.length ? `${base}, ${extras.join(", ")}` : base;
+}
+
+/** "start 4-4", "start 4-4 (set 3 at 0-0)", or null when sets start at 0-0. */
+export function startText(f: MatchFormat): string | null {
+  if (!f.startAt) return null;
+  const decider = f.mode === "best_of" && f.sets >= 3 && !f.startDecider ? ` (set ${f.sets} at 0-0)` : "";
+  return `start ${f.startAt}-${f.startAt}${decider}`;
 }
 
 /**
@@ -38,6 +45,7 @@ export function formatFromForm(fd: FormData, prefix: string, fallback: MatchForm
     .map(Number)
     .filter((n) => n > 0 && n < 100);
   const start = Math.max(0, Math.min(20, Number(get("start")) || 0));
+  const startDecider = get("startDecider") === "on";
   const cap = Number(get("cap")) || 0;
   return {
     mode,
@@ -45,6 +53,7 @@ export function formatFromForm(fd: FormData, prefix: string, fallback: MatchForm
     targets: targets.length ? targets : fallback.targets,
     winBy: Math.max(1, Math.min(5, Number(get("winBy")) || 2)),
     ...(start ? { startAt: start } : {}),
+    ...(start && startDecider ? { startDecider: true } : {}),
     cap: cap > 0 ? cap : null,
   };
 }

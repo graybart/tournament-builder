@@ -471,6 +471,19 @@ export function FormatEditor({
           />
         </Labeled>
       </div>
+      {!!value.startAt && value.mode === "best_of" && value.sets >= 3 && (
+        <Label htmlFor={`${idPrefix}-startDecider`} className="flex items-center gap-2 text-sm font-normal">
+          <input
+            id={`${idPrefix}-startDecider`}
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={!!value.startDecider}
+            onChange={(e) => onChange({ ...value, startDecider: e.target.checked || undefined })}
+          />
+          Set {value.sets} (the deciding set) also starts at {value.startAt}-{value.startAt}
+          <span className="text-muted-foreground">(off: it starts at 0-0)</span>
+        </Label>
+      )}
       <span className="text-xs text-muted-foreground">
         {describeFormat(value)}
       </span>

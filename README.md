@@ -257,8 +257,17 @@ come in: there's no device key or public endpoint for scores.
     sets follow it until switched again. Stored on the match (`matches.home_sides`), used for the
     viewers' live score and to pre-fill Confirm result.
   - go back to automatic
-- **Auto-live:** with **Settings → Start matches from the scoreboard** on (the default), a match
-  is marked Live at its first point. Results are **never** finalized automatically.
+- **Auto-live:** with **Settings → Start matches from the scoreboard** on (the default; shown once
+  live scoreboards are on), a match is marked Live at its first point played. When sets start at 4-4,
+  tapping the console from 0-0 up to 4-4 doesn't count: the match goes Live at the first point after
+  that. Results are **never** finalized automatically.
+- **Starting score:** a format's **Sets start at** (e.g. 4 for 4-4). A best-of-3's deciding set starts at
+  0-0 unless "the deciding set also starts at 4-4" is checked. Scores are always entered as totals.
+  The match page, the live scoreboard and the report form show it.
+- **Scorers running the hub:** with **Settings → Scorers can run the hub** on, scorer accounts can
+  keep the hub connected at `/report/<link>/hub` (e.g. a spare computer at the desk). They see
+  everything but can't change which match a court scores, swap sides, confirm results or send
+  device commands. Admins still use the full Hub page.
 - **Confirm result:** when a match is over on the scoreboard, the Hub page (and a banner on the
   Scores tab) offers a pre-filled, editable result. Confirming saves it like any score entry.
 - **Notifications** (all tournaments, not just scoreboards): the bell next to the tournament name

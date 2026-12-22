@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Tx } from "./client";
 import { matches, stages, teams } from "./schema";
 import { saveScore } from "./scores";
-import { setsToWin } from "@/engine/score";
+import { setStart, setsToWin } from "@/engine/score";
 import type { MatchFormat, SetScore } from "@/engine/types";
 
 /** Sets for a match where `aWins` decides each set's winner. Scores are totals (start-at included). */
@@ -15,7 +15,7 @@ export function sampleSets(format: MatchFormat, aWins: (set: number) => boolean,
   for (let i = 0; i < n; i++) {
     if (format.mode === "best_of" && (a >= setsToWin(format) || b >= setsToWin(format))) break;
     const target = format.targets[Math.min(i, format.targets.length - 1)] ?? 25;
-    const start = format.startAt ?? 0;
+    const start = setStart(format, i);
     const lose = Math.max(start, Math.min(target - 2, start + 8 + Math.floor(rand() * (target - start - 9))));
     const w = aWins(i);
     out.push(w ? { a: target, b: lose } : { a: lose, b: target });
