@@ -4,6 +4,8 @@ import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
   title: { default: "Tournaments", template: "%s" },
+  // Public pages without a tournament of their own (the tournament list): the live tournament's icon.
+  icons: { icon: "/favicon.ico" },
   description: "Live schedules, standings, and brackets.",
 };
 

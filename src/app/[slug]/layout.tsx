@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getPublicSnapshot } from "@/db/public";
+import { iconVersion } from "@/lib/tournamentIcon";
 import { LiveProvider } from "@/components/public/LiveProvider";
 import { PublicHeader, TabBar } from "@/components/public/PublicNav";
 
@@ -13,7 +14,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
         title: { default: snap.tournament.name, template: `%s · ${snap.tournament.name}` },
         description: `Schedules, standings and brackets for ${snap.tournament.name}.`,
         // The tournament's own icon: its logo, else its letter tile.
-        icons: { icon: snap.tournament.logoUrl || `/${snap.tournament.slug}/favicon.svg` },
+        icons: { icon: snap.tournament.logoUrl || `/${snap.tournament.slug}/favicon.svg?v=${iconVersion(snap.tournament.name)}` },
       }
     : {};
 }
