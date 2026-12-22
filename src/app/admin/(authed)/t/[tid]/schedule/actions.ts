@@ -34,7 +34,7 @@ async function tournamentOr404(tid: number) {
 
 /** Run a schedule mutation in a transaction, bump the revision, and turn ScheduleErrors into messages. */
 async function run(tid: number, fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<string | void>): Promise<ActionResult> {
-  await requireAdmin();
+  await requireAdmin(tid);
   // Every schedule change goes through here; the event-day lock stops them all.
   if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   try {
@@ -114,7 +114,7 @@ export async function moveMatchAction(
   courtId: number | null,
   beforeMatchId: number | null,
 ): Promise<ActionResult> {
-  const session = await requireAdmin();
+  const session = await requireAdmin(tid);
   return run(tid, async (tx) => {
     await takeSnapshot(tx, tid, session.name, await describeMove(tx, matchId, courtId));
     await moveMatch(tx, tid, matchId, courtId, beforeMatchId);
@@ -128,7 +128,7 @@ export async function updateMatchAction(
   /** When the edit dialog also changes the court, do both as one undoable step. */
   moveToCourt?: number | null,
 ): Promise<ActionResult> {
-  const session = await requireAdmin();
+  const session = await requireAdmin(tid);
   return run(tid, async (tx) => {
     const t = await tournamentOr404(tid);
     const [m] = await tx.select({ number: matches.number, courtId: matches.courtId }).from(matches).where(eq(matches.id, matchId));
@@ -149,12 +149,12 @@ export async function updateMatchAction(
 }
 
 export async function undoAction(tid: number): Promise<ActionResult> {
-  await requireAdmin();
+  await requireAdmin(tid);
   return run(tid, async (tx) => `Undone: ${await undoLast(tx, tid)}.`);
 }
 
 export async function resetScheduleAction(tid: number): Promise<ActionResult> {
-  const session = await requireAdmin();
+  const session = await requireAdmin(tid);
   return run(tid, async (tx) => {
     await takeSnapshot(tx, tid, session.name, "Reset to computed schedule");
     const n = await resetToComputed(tx, tid);

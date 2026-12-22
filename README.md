@@ -30,8 +30,8 @@ Copy `.env.example` to `.env.local` and fill in:
 | Variable | What it is |
 | --- | --- |
 | `DATABASE_URL` | Postgres connection string. For Neon, use the **pooled** string (hostname contains `-pooler`). |
-| `ADMIN_PASSWORD` | The shared organizer password for `/admin`. |
-| `SESSION_SECRET` | Random string used to sign the admin cookie. Generate with `openssl rand -base64 32`. |
+| `ADMIN_PASSWORD` | The **setup password**: used once, on a site with no accounts yet, to create the first owner account. |
+| `SESSION_SECRET` | Random string used to sign sign-in cookies. Generate with `openssl rand -base64 32`. |
 
 `.env*` files are git-ignored. Never commit them.
 
@@ -46,8 +46,8 @@ cd tournament-builder
 ```
 
 The first run downloads everything, creates the database, loads a demo tournament (Men's and Women's
-divisions), and opens http://localhost:3000. Admin is http://localhost:3000/admin with password `letmein`
-(change `ADMIN_PASSWORD` in `.env.local`). Ctrl+C stops it; your data is kept for next time.
+divisions), and opens http://localhost:3000. Admin is http://localhost:3000/admin: the first visit asks for
+the setup password `letmein` (`ADMIN_PASSWORD` in `.env.local`) and has you create your owner account. Ctrl+C stops it; your data is kept for next time.
 
 ```bash
 ./start.sh --seed       # reload the demo tournament (--seed-one for a single division)
@@ -277,6 +277,39 @@ come in: there's no device key or public endpoint for scores.
   - Rough budget: 100 phones × 1 request / 3 s × 8 h ≈ 1 million requests a day. Check your
     Vercel usage page if crowds are large.
 
+## Accounts and score reporting
+
+Everyone signs in with their own username and password at `/admin/login`.
+
+- **Owner:** everything, including adding and removing owners and site admins. The first visit to a new
+  site creates the owner: enter the setup password (`ADMIN_PASSWORD`) and pick your username and password.
+  After that `ADMIN_PASSWORD` isn't used for anything.
+- **Site admin:** runs every tournament, creates tournaments, adds tournament admins.
+- **Tournament admin:** runs only the tournaments they're added to (no new tournaments, no deleting, no
+  site-wide settings).
+- **Scorer:** belongs to one tournament and can only report its scores.
+
+Owners and site admins manage accounts under **Accounts** (header). Each tournament's **Settings → People**
+lists its tournament admins (site admins add or remove them) and its scorers (any of its admins can add,
+turn off, reset or remove them). Anyone changes their own name and password under **My account**. Nobody's
+password is ever shown; a forgotten one is replaced by an admin, which also signs that person out.
+
+**Settings → Score reporting** decides who besides admins may report a tournament's final scores:
+
+- **Scorer accounts** sign in and report on the report page.
+- **Reporting password:** anyone with it signs in on the report page with their name.
+- **Per-match links:** every match gets a secret link (`/r/…`) for a QR code on its score sheet; whoever has
+  it reports that one match, typing their name. Scores → **Match links** lists them (copy, CSV download,
+  or **New links** to cancel all the old ones).
+- **Admins approve reported scores:** on, reported scores wait in a box at the top of the Scores tab (and in
+  the bell) until an admin approves or rejects them; off, they count right away.
+
+The report page is `/report/<tournament-link-name>` (or `/report`, which lists live tournaments that take
+reports): a phone-friendly list of matches still needing a score, then one row of boxes per set with the same
+checks as the admin score dialog. Reporters can't change a score that's already final; admins correct it on
+the Scores tab. The edit log shows who reported each score and how ("Pat (reporting password)",
+"Grady (approved Pat's report)").
+
 ## Admin safeguards
 
 - **Unsaved changes:** on Settings (and the Advanced Features fields, Teams and the Tournament
@@ -388,8 +421,8 @@ One-time setup:
    Admin before the real event, or just make your real tournament active.)
 3. **Vercel:** at [vercel.com/new](https://vercel.com/new), import the GitHub repo. Framework: Next.js (detected).
    Before deploying, add three **Environment Variables**: `DATABASE_URL` (the pooled Neon string),
-   `ADMIN_PASSWORD`, and `SESSION_SECRET` (`openssl rand -base64 32`). Click **Deploy**.
-4. **Check it:** `pnpm smoke https://<your-project>.vercel.app`, then open `/admin`, sign in, and create or
+   `ADMIN_PASSWORD` (the one-time setup password), and `SESSION_SECRET` (`openssl rand -base64 32`). Click **Deploy**.
+4. **Check it:** `pnpm smoke https://<your-project>.vercel.app`, then open `/admin`, create your owner account, and create or
    activate your tournament. The public link is `https://<your-project>.vercel.app/` (it goes to the active
    tournament).
 
@@ -399,7 +432,9 @@ Updating later:
 - **When a change includes a new file in `drizzle/`** (a database migration), run `pnpm db:migrate` against
   Neon (with the Neon `DATABASE_URL` in `.env.local`) **before** pushing, so the new code finds the new columns.
   Migrations only add things, so the old site keeps working in the meantime.
-- Changing `SESSION_SECRET` signs everyone out of Admin; changing `ADMIN_PASSWORD` takes effect on next sign-in.
+- Changing `SESSION_SECRET` signs everyone out (admins, scorers and reporters).
+- **Upgrading from the shared password:** after migration `0014_accounts`, `/admin/login` asks for the old
+  `ADMIN_PASSWORD` once to create your owner account; then add everyone else under **Accounts**.
 
 Event day:
 

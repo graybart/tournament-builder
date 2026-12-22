@@ -11,6 +11,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Radio } from "lucide-react";
 import { listAlerts } from "@/db/hub";
 import { SubNav } from "@/components/admin/SubNav";
+import { pendingReports } from "@/db/reports";
+import { PendingReports } from "@/components/admin/PendingReports";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +55,16 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
       needsReview: m.needsReview,
     }));
 
-  const nav = <SubNav items={[{ href: `/admin/t/${t.id}/scores`, label: "Matches" }, { href: `/admin/t/${t.id}/audit`, label: "Log" }]} />;
+  const nav = (
+    <SubNav
+      items={[
+        { href: `/admin/t/${t.id}/scores`, label: "Matches" },
+        { href: `/admin/t/${t.id}/audit`, label: "Log" },
+        ...(t.settings.reporting?.links ? [{ href: `/admin/t/${t.id}/scores/links`, label: "Match links" }] : []),
+      ]}
+    />
+  );
+  const pending = (await db.transaction((tx) => pendingReports(tx as unknown as Tx, t.id))).map((r) => ({ ...r, at: r.at.toISOString() }));
   if (list.length === 0) {
     return (
       <>
@@ -69,6 +80,7 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
   return (
     <div className="mx-auto max-w-xl">
       {nav}
+      <PendingReports tid={t.id} reports={pending} />
       {waiting.length > 0 && (
         <Alert className="mb-4 border-live/40 bg-live/5">
           <Radio className="text-live" />

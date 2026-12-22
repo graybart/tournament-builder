@@ -32,7 +32,13 @@ export default async function AuditPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <SubNav items={[{ href: `/admin/t/${view.tournament.id}/scores`, label: "Matches" }, { href: `/admin/t/${view.tournament.id}/audit`, label: "Log" }]} />
+      <SubNav
+        items={[
+          { href: `/admin/t/${view.tournament.id}/scores`, label: "Matches" },
+          { href: `/admin/t/${view.tournament.id}/audit`, label: "Log" },
+          ...(view.tournament.settings.reporting?.links ? [{ href: `/admin/t/${view.tournament.id}/scores/links`, label: "Match links" }] : []),
+        ]}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold">Score edit log{matchNumber ? ` · M${matchNumber}` : ""}</h2>
         {matchId && (

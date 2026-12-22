@@ -24,7 +24,7 @@ async function divisionOf(tid: number, divisionId: number) {
 }
 
 export async function savePlanAction(tid: number, divisionId: number, plan: FormatPlan): Promise<Result> {
-  await requireAdmin();
+  await requireAdmin(tid);
   if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   if (!(await divisionOf(tid, divisionId))) return { ok: false, message: "Division not found." };
   await db.transaction((tx) => savePlan(tx, tid, divisionId, plan));
@@ -32,7 +32,7 @@ export async function savePlanAction(tid: number, divisionId: number, plan: Form
 }
 
 export async function buildPlanAction(tid: number, divisionId: number, plan: FormatPlan): Promise<Result> {
-  await requireAdmin();
+  await requireAdmin(tid);
   if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   try {
     const out = await db.transaction(async (tx) => {
@@ -54,8 +54,8 @@ export async function buildPlanAction(tid: number, divisionId: number, plan: For
  * included. The draft plan stays, so it can be rebuilt. Needs the division name typed to confirm.
  */
 export async function resetDivisionForm(formData: FormData) {
-  await requireAdmin();
   const tid = intOr(formData.get("tid"), 0);
+  await requireAdmin(tid);
   const div = await divisionOf(tid, intOr(formData.get("div"), 0));
   const path = `/admin/t/${tid}/format`;
   if (!div) redirect(withFlash(path, "Division not found.", "error"));
@@ -78,7 +78,7 @@ const courtOrder = async (tid: number) =>
 
 /** Save the plan as a reusable template (same name replaces it). Teams become their seeds. */
 export async function saveTemplateAction(tid: number, divisionId: number, name: string, plan: FormatPlan): Promise<Result> {
-  await requireAdmin();
+  await requireAdmin(tid);
   const clean = name.trim().slice(0, 80);
   if (!clean) return { ok: false, message: "Give the template a name." };
   if (!(await divisionOf(tid, divisionId))) return { ok: false, message: "Division not found." };
@@ -94,7 +94,7 @@ export async function saveTemplateAction(tid: number, divisionId: number, name: 
 
 /** A template's plan with its courts mapped onto this tournament's courts, by position. */
 export async function loadTemplateAction(tid: number, templateId: number): Promise<Result & { plan?: FormatPlan }> {
-  await requireAdmin();
+  await requireAdmin(tid);
   const [tpl] = await db.select().from(formatTemplates).where(eq(formatTemplates.id, templateId));
   if (!tpl) return { ok: false, message: "Template not found." };
   const mine = await courtOrder(tid);
@@ -107,7 +107,7 @@ export async function loadTemplateAction(tid: number, templateId: number): Promi
 }
 
 export async function deleteTemplateAction(tid: number, templateId: number): Promise<Result> {
-  await requireAdmin();
+  await requireAdmin(tid);
   await db.delete(formatTemplates).where(eq(formatTemplates.id, templateId));
   revalidatePath(`/admin/t/${tid}/format`);
   return { ok: true, message: "Template deleted." };
@@ -116,8 +116,8 @@ export async function deleteTemplateAction(tid: number, templateId: number): Pro
 // ---------- live Swiss draws ----------
 
 async function run(formData: FormData, fn: (tx: Tx, tid: number) => Promise<string>) {
-  await requireAdmin();
   const tid = intOr(formData.get("tid"), 0);
+  await requireAdmin(tid);
   let msg: string;
   let kind: "ok" | "error" = "ok";
   try {
@@ -200,7 +200,7 @@ export async function autoLinesForm(formData: FormData) {
 }
 
 export async function reviewForm(formData: FormData) {
-  const session = await requireAdmin();
+  const session = await requireAdmin(intOr(formData.get("tid"), 0));
   await run(formData, async (tx, tid) => {
     const action = str(formData.get("action")) === "accept" ? "accept" : "keep";
     await resolveReview(tx, tid, intOr(formData.get("matchId"), 0), action, session.name);

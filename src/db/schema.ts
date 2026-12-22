@@ -44,6 +44,10 @@ export const tournaments = pgTable("tournaments", {
   logoUrl: text().notNull().default(""),
   isActive: boolean().notNull().default(false),
   settings: jsonb().$type<TournamentSettings>().notNull(),
+  /** Hash of the score-reporting password (lib/password), when one is set. Never sent to the public site. */
+  reportPasswordHash: text(),
+  /** Bumped when the reporting password changes, so people signed in with the old one are signed out. */
+  reportPasswordVersion: integer().notNull().default(0),
   /** Bumped on every write; public pages poll this as an ETag. */
   revision: integer().notNull().default(0),
   createdAt: createdAt(),
@@ -340,6 +344,8 @@ export const matches = pgTable(
     scoreChangedAt: timestamp({ withTimezone: true }),
     /** Optimistic-concurrency counter for score entry. */
     version: integer().notNull().default(0),
+    /** Secret for this match's score-reporting link (/r/<token>), made when links are turned on. */
+    reportToken: text().unique(),
     /** Fields an organizer pinned by hand, so automation won't overwrite them. */
     overrides: jsonb().$type<{ teams?: boolean; court?: boolean; time?: boolean; work?: boolean }>()
       .notNull()
@@ -413,3 +419,73 @@ export type Pool = typeof pools.$inferSelect;
 export type Match = typeof matches.$inferSelect;
 export type ScoreAudit = typeof scoreAudit.$inferSelect;
 export type CourtBoard = typeof courtBoards.$inferSelect;
+
+// ---------- accounts ----------
+
+/**
+ * owner: site-wide, manages admins. admin: site-wide, runs every tournament. event_admin: runs only
+ * the tournaments listed in account_tournaments. scorer: reports scores for one tournament.
+ */
+export const accountRole = pgEnum("account_role", ["owner", "admin", "event_admin", "scorer"]);
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: id(),
+    /** Sign-in name, stored lower-case. */
+    username: text().notNull(),
+    /** Display name, shown in the score edit log. */
+    name: text().notNull(),
+    passwordHash: text().notNull(),
+    role: accountRole().notNull(),
+    /** A scorer's tournament (scorers belong to exactly one). */
+    tournamentId: integer().references(() => tournaments.id, { onDelete: "cascade" }),
+    disabled: boolean().notNull().default(false),
+    /** Bumped to sign the account out everywhere (password reset, role change, disable). */
+    sessionVersion: integer().notNull().default(0),
+    lastLoginAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("accounts_username").on(t.username), index().on(t.tournamentId)],
+);
+
+/** Which tournaments an event admin runs. */
+export const accountTournaments = pgTable(
+  "account_tournaments",
+  {
+    accountId: integer()
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.tournamentId] }), index().on(t.tournamentId)],
+);
+
+export const reportStatus = pgEnum("report_status", ["pending", "applied", "rejected"]);
+
+/** A score sent in by a scorer, the reporting password or a match link. */
+export const scoreReports = pgTable(
+  "score_reports",
+  {
+    id: id(),
+    tournamentId: integer()
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    matchId: integer()
+      .notNull()
+      .references(() => matches.id, { onDelete: "cascade" }),
+    sets: jsonb().$type<SetScore[]>().notNull(),
+    /** Name the reporter gave (or their account's name). */
+    reporter: text().notNull(),
+    via: text().$type<"scorer" | "password" | "link">().notNull(),
+    accountId: integer().references(() => accounts.id, { onDelete: "set null" }),
+    status: reportStatus().notNull().default("pending"),
+    /** Admin who approved or rejected it. */
+    decidedBy: text(),
+    decidedAt: timestamp({ withTimezone: true }),
+    at: createdAt(),
+  },
+  (t) => [index().on(t.tournamentId, t.status), index().on(t.matchId)],
+);

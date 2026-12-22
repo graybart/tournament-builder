@@ -1,11 +1,12 @@
 import "server-only";
-import { cookies } from "next/headers";
-import { SESSION_COOKIE, verifySession, type Session } from "./auth";
+import { canAdmin, isAdminRole } from "@/db/accounts";
+import { currentAccount, type AdminSession } from "./session";
 
-/** The signed-in director for an API route, or null (the route answers 401). */
-export async function apiAdmin(): Promise<Session | null> {
-  const jar = await cookies();
-  return verifySession(jar.get(SESSION_COOKIE)?.value);
+/** The signed-in admin for an API route when they may run `tid`, or null (the route answers 401). */
+export async function apiAdmin(tid: number): Promise<AdminSession | null> {
+  const s = await currentAccount();
+  if (!s || !isAdminRole(s.account) || !(await canAdmin(s.account, tid))) return null;
+  return s;
 }
 
-export const unauthorized = () => Response.json({ error: "Sign in as the tournament director." }, { status: 401 });
+export const unauthorized = () => Response.json({ error: "Sign in as an admin for this tournament." }, { status: 401 });

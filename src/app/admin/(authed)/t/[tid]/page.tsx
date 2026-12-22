@@ -7,6 +7,10 @@ import { TiebreakerEditor } from "@/components/TiebreakerEditor";
 import { deleteTournament } from "../../../actions";
 import { addDivision, removeDivision, updateAdvancedFeatures, updateHomePage, updateLock, updateCourts, updateDivision, updatePublicSite, updateTournament } from "./actions";
 import { getSiteSettings } from "@/db/site";
+import { requireAdmin } from "@/lib/session";
+import { isSiteAdmin, listTournamentPeople } from "@/db/accounts";
+import { TournamentPeople } from "@/components/admin/TournamentPeople";
+import { ReportingSettings } from "@/components/admin/ReportingSettings";
 import { db } from "@/db/client";
 import { CourtsEditor } from "@/components/CourtsEditor";
 import { HomePageEditor } from "@/components/admin/HomePageEditor";
@@ -38,6 +42,9 @@ export default async function SettingsPage({
   const s = t.settings;
   const poolConfig = poolStage?.config as PoolStageConfig | undefined;
   const site = await getSiteSettings(db);
+  const me = await requireAdmin(t.id);
+  const siteAdmin = isSiteAdmin(me.account);
+  const people = await listTournamentPeople(t.id);
 
   return (
     <div className="flex flex-col gap-5">
@@ -109,7 +116,7 @@ export default async function SettingsPage({
       </DirtyForm>
 
       <DirtyForm action={updatePublicSite} id="public-site">
-        <Section title="Public site" description="How this tournament appears to the public, and site-wide settings.">
+        <Section title="Public site" description={siteAdmin ? "How this tournament appears to the public, and site-wide settings." : "How this tournament appears to the public."}>
           <input type="hidden" name="tid" value={t.id} />
           <FieldGroup>
             <Field>
@@ -121,6 +128,7 @@ export default async function SettingsPage({
               <FieldLabel htmlFor="logoUrl">Logo image link (optional)</FieldLabel>
               <Input id="logoUrl" name="logoUrl" type="url" inputMode="url" placeholder="https://…/logo.png" defaultValue={t.logoUrl} />
             </Field>
+            {siteAdmin && (
             <FieldSet className="gap-3 rounded-lg border border-dashed p-3">
               <FieldLegend className="mb-0 text-sm">
                 Every tournament <Badge variant="secondary">Site-wide</Badge>
@@ -138,6 +146,7 @@ export default async function SettingsPage({
                 </Field>
               </div>
             </FieldSet>
+            )}
             <SubmitButton className="self-start">Save public site settings</SubmitButton>
           </FieldGroup>
         </Section>
@@ -221,6 +230,10 @@ export default async function SettingsPage({
 
       <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name }))} action={updateCourts} />
 
+      <ReportingSettings tid={t.id} slug={t.slug} settings={s.reporting ?? {}} hasPassword={!!t.reportPasswordHash} />
+
+      <TournamentPeople tid={t.id} siteAdmin={siteAdmin} admins={people.admins} scorers={people.scorers} />
+
       <DirtyForm action={updateAdvancedFeatures} id="advanced">
         <Section
           title="Advanced features"
@@ -254,6 +267,7 @@ export default async function SettingsPage({
         </Section>
       </DirtyForm>
 
+      {siteAdmin && (
       <form action={deleteTournament}>
         <Section title="Delete tournament" tone="danger" description="Removes every team, match and score in it. This can’t be undone.">
           <input type="hidden" name="id" value={t.id} />
@@ -272,6 +286,7 @@ export default async function SettingsPage({
           </SubmitButton>
         </Section>
       </form>
+      )}
     </div>
   );
 }

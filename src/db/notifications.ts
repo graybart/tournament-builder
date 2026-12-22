@@ -3,7 +3,7 @@
 // worked out on each read from the schedule and the clock. Takes a transaction (tests use it).
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { Tx } from "./client";
-import { courtAlerts, courtBoards, courts, divisions, matches, stages } from "./schema";
+import { courtAlerts, courtBoards, courts, divisions, matches, scoreReports, stages } from "./schema";
 import { getSiteSettings } from "./site";
 import type { SwissStageConfig } from "@/engine/types";
 
@@ -30,7 +30,7 @@ export const IDLE_MS = 10 * 60_000;
 /** Only look at matches from the last half day (so old test data doesn't nag). */
 const RECENT_MS = 12 * 3600_000;
 
-const TODO = new Set(["confirm", "swiss_ready", "swiss_draft"]);
+const TODO = new Set(["confirm", "swiss_ready", "swiss_draft", "report"]);
 
 const ago = (now: Date, at: Date) => `${Math.max(1, Math.round((now.getTime() - at.getTime()) / 60_000))} min`;
 
@@ -118,6 +118,25 @@ export async function listNotifications(tx: Tx, tournamentId: number, now = new 
       add({ key: `swiss_ready:s${s.id}:r${last + 1}`, kind: "swiss_ready", courtId: null, matchId: null, message: `${s.name}: round ${last} is done. Round ${last + 1} is ready to draw.`, createdAt: new Date(lastFinal || now.getTime()).toISOString(), href });
     }
   }
+
+  // Scores reported by scorers, the reporting password or match links, waiting for approval.
+  const reports = await tx
+    .select({ id: scoreReports.id, reporter: scoreReports.reporter, sets: scoreReports.sets, at: scoreReports.at, number: matches.number, matchId: matches.id })
+    .from(scoreReports)
+    .innerJoin(matches, eq(matches.id, scoreReports.matchId))
+    .where(and(eq(scoreReports.tournamentId, tournamentId), eq(scoreReports.status, "pending")))
+    .orderBy(asc(scoreReports.at));
+  for (const r of reports)
+    out.push({
+      key: `report:${r.id}`,
+      kind: "report",
+      courtId: null,
+      matchId: r.matchId,
+      message: `M${r.number}: ${r.reporter} reported ${r.sets.map((x) => `${x.a}-${x.b}`).join(", ")}. Approve or reject it.`,
+      createdAt: r.at.toISOString(),
+      href: `${base}/scores#reports`,
+      tone: "todo",
+    });
 
   const site = await getSiteSettings(tx);
   const recent = (d: Date | null) => !!d && now.getTime() - d.getTime() < RECENT_MS;

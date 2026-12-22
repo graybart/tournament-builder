@@ -11,7 +11,7 @@ import type { Tx } from "@/db/client";
 
 /** A court's stream link or live-score link. Empty clears it. */
 export async function setCourtLinkAction(tid: number, courtId: number, kind: "stream" | "score", raw: string): Promise<{ ok: boolean; message: string }> {
-  await requireAdmin();
+  await requireAdmin(tid);
   const v = raw.trim();
   let value: string | null = null;
   if (v) {

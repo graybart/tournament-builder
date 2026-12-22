@@ -4,43 +4,72 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { courts, poolTeams, teams, tournaments } from "@/db/schema";
+import { accounts, courts, poolTeams, teams, tournaments } from "@/db/schema";
 import { createDivision, matchDivision } from "@/db/divisions";
 import { bump } from "@/db/mutate";
-import { SESSION_COOKIE, SESSION_TTL_SECONDS, passwordMatches, signSession } from "@/lib/auth";
-import { requireAdmin } from "@/lib/session";
+import { SESSION_COOKIE, SESSION_TTL_SECONDS, setupPasswordMatches, signSession } from "@/lib/auth";
+import { requireAdmin, requireSiteAdmin } from "@/lib/session";
+import { accountByUsername, accountCount, normalizeUsername, usernameProblem } from "@/db/accounts";
+import { hashPassword, passwordProblem, verifyPassword } from "@/lib/password";
 import { divisionCookie } from "@/lib/division";
-import { clamp, intOr, slugify, str, withFlash } from "@/lib/util";
+import { clamp, intOr, rawStr, slugify, str, withFlash } from "@/lib/util";
 import { parseTeamList } from "@/engine/csv";
 import { orderBySeed, poolSizes, snakeDistribute } from "@/engine/pools";
 import { DEFAULT_BEST_OF_3, DEFAULT_POOL_FORMAT, DEFAULT_SETTINGS, type TournamentFormat } from "@/engine/types";
 
-export async function login(formData: FormData) {
-  const name = str(formData.get("name")).slice(0, 40);
-  const password = str(formData.get("password"));
-  const next = str(formData.get("next"));
-  const safeNext = next.startsWith("/admin") ? next : "/admin";
+const cookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: SESSION_TTL_SECONDS };
 
-  if (!name) redirect(withFlash(`/admin/login?next=${encodeURIComponent(safeNext)}`, "Enter your name.", "error"));
-  if (!(await passwordMatches(password))) {
-    await new Promise((r) => setTimeout(r, 600)); // slow down guessing
-    redirect(withFlash(`/admin/login?next=${encodeURIComponent(safeNext)}`, "Wrong password.", "error"));
+const safeNextOf = (next: string) => (next.startsWith("/admin") || next.startsWith("/report") ? next : "/admin");
+
+export async function login(formData: FormData) {
+  const username = normalizeUsername(str(formData.get("username")));
+  const password = rawStr(formData.get("password"));
+  const safeNext = safeNextOf(str(formData.get("next")));
+  const back = `/admin/login?next=${encodeURIComponent(safeNext)}`;
+
+  if (!username || !password) redirect(withFlash(back, "Enter your username and password.", "error"));
+  const account = await accountByUsername(username);
+  // verifyPassword takes the same time whether or not the account exists.
+  const ok = await verifyPassword(password, account?.passwordHash);
+  if (!account || !ok || account.disabled) {
+    await new Promise((r) => setTimeout(r, 400)); // slow down guessing
+    redirect(withFlash(back, account?.disabled && ok ? "This account is turned off. Ask an admin." : "Wrong username or password.", "error"));
   }
-  const jar = await cookies();
-  jar.set(SESSION_COOKIE, await signSession(name), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_TTL_SECONDS,
-  });
+  await db.update(accounts).set({ lastLoginAt: new Date() }).where(eq(accounts.id, account.id));
+  (await cookies()).set(SESSION_COOKIE, await signSession(account), cookieOptions);
+  // Scorers go to their tournament's report page.
+  if (account.role === "scorer") {
+    const [t] = account.tournamentId ? await db.select({ slug: tournaments.slug }).from(tournaments).where(eq(tournaments.id, account.tournamentId)) : [];
+    redirect(t ? `/report/${t.slug}` : "/report");
+  }
   redirect(safeNext);
+}
+
+/**
+ * First run: a site with no accounts yet. The old shared ADMIN_PASSWORD proves you may create the
+ * first owner account; after that it isn't used for anything.
+ */
+export async function setupOwner(formData: FormData) {
+  const back = "/admin/login";
+  if ((await accountCount()) > 0) redirect(withFlash(back, "Setup is already done. Sign in with your account.", "error"));
+  if (!(await setupPasswordMatches(rawStr(formData.get("setupPassword"))))) {
+    await new Promise((r) => setTimeout(r, 600));
+    redirect(withFlash(back, "That isn’t the setup password (ADMIN_PASSWORD).", "error"));
+  }
+  const username = normalizeUsername(str(formData.get("username")));
+  const name = str(formData.get("name")).slice(0, 60) || username;
+  const password = rawStr(formData.get("password"));
+  const problem = usernameProblem(username) ?? passwordProblem(password) ?? (password !== rawStr(formData.get("password2")) ? "The passwords don’t match." : null);
+  if (problem) redirect(withFlash(back, problem, "error"));
+  const [account] = await db.insert(accounts).values({ username, name, passwordHash: await hashPassword(password), role: "owner", lastLoginAt: new Date() }).returning();
+  (await cookies()).set(SESSION_COOKIE, await signSession(account!), cookieOptions);
+  redirect(withFlash("/admin", `Welcome, ${name}. You’re the owner: add other admins under Accounts.`));
 }
 
 /** Remember which division the organizer is working on (per tournament, this browser). */
 export async function chooseDivision(formData: FormData) {
-  await requireAdmin();
   const tid = intOr(formData.get("tid"), 0);
+  await requireAdmin(tid);
   const div = intOr(formData.get("div"), 0);
   const back = str(formData.get("back"));
   (await cookies()).set(divisionCookie(tid), String(div), { httpOnly: true, sameSite: "lax", path: "/admin", maxAge: 60 * 60 * 24 * 30 });
@@ -81,7 +110,7 @@ function wizardDivisions(formData: FormData): WizardDivision[] {
 }
 
 export async function createTournament(formData: FormData) {
-  await requireAdmin();
+  await requireSiteAdmin();
   const name = str(formData.get("name"));
   const venue = str(formData.get("venue"));
   const startDate = str(formData.get("startDate"));
@@ -170,8 +199,8 @@ export async function createTournament(formData: FormData) {
 
 /** Put a tournament on the public home page (several can be live at once) or take it off. */
 export async function setActiveTournament(formData: FormData) {
-  await requireAdmin();
   const id = intOr(formData.get("id"), 0);
+  await requireAdmin(id);
   const live = formData.get("live") !== "0";
   const [t] = await db.select({ name: tournaments.name }).from(tournaments).where(eq(tournaments.id, id));
   if (!t) redirect("/admin");
@@ -184,7 +213,7 @@ export async function setActiveTournament(formData: FormData) {
 }
 
 export async function deleteTournament(formData: FormData) {
-  await requireAdmin();
+  await requireSiteAdmin();
   const id = intOr(formData.get("id"), 0);
   const typed = str(formData.get("confirmName"));
   const [t] = await db.select().from(tournaments).where(eq(tournaments.id, id));

@@ -1,13 +1,16 @@
+/** Top-level paths the site uses itself; a tournament link name can't be one of these. */
+const RESERVED = new Set(["admin", "api", "report", "r"]);
+
 export function slugify(s: string): string {
-  return (
+  const slug =
     s
       .toLowerCase()
       .normalize("NFKD")
-      .replace(/[̀-ͯ]/g, "")
+      .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 48) || "tournament"
-  );
+      .slice(0, 48) || "tournament";
+  return RESERVED.has(slug) ? `${slug}-event` : slug;
 }
 
 export function intOr(v: FormDataEntryValue | null | undefined, fallback: number): number {
@@ -25,6 +28,13 @@ export function clamp(n: number, lo: number, hi: number) {
 
 /** Build a redirect URL carrying a one-time status message shown by <Flash>. */
 export function withFlash(path: string, msg: string, kind: "ok" | "error" = "ok"): string {
-  const sep = path.includes("?") ? "&" : "?";
-  return `${path}${sep}${kind}=${encodeURIComponent(msg)}`;
+  // The message goes in the query, before any #section.
+  const [base, hash] = path.split("#", 2) as [string, string | undefined];
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}${kind}=${encodeURIComponent(msg)}${hash ? `#${hash}` : ""}`;
+}
+
+/** A form value exactly as typed (passwords: spaces count). */
+export function rawStr(v: FormDataEntryValue | null | undefined): string {
+  return typeof v === "string" ? v : "";
 }

@@ -12,7 +12,7 @@ import type { SetScore } from "@/engine/types";
 type Result = { ok: boolean; message: string };
 
 async function run(tid: number, fn: (tx: Tx) => Promise<string>, publicChange = true): Promise<Result> {
-  await requireAdmin();
+  await requireAdmin(tid);
   try {
     const message = await db.transaction(async (tx) => {
       const m = await fn(tx as unknown as Tx);
@@ -45,7 +45,7 @@ export async function setSetSideAction(tid: number, courtId: number | null, matc
 }
 
 export async function confirmResultAction(tid: number, matchId: number, sets: SetScore[], expectedVersion: number) {
-  const s = await requireAdmin();
+  const s = await requireAdmin(tid);
   return run(tid, async (tx) => {
     await confirmResult(tx, tid, { matchId, sets, expectedVersion, actor: s.name });
     return "Result confirmed.";

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { notFound } from "next/navigation";
 import { getTournament } from "@/db/queries";
+import { requireAdmin } from "@/lib/session";
 import { AdminTabs } from "@/components/AdminTabs";
 import { AdminNotifications } from "@/components/admin/Notifications";
 import { DivisionSwitcher } from "@/components/DivisionSwitcher";
@@ -24,6 +25,7 @@ export default async function TournamentLayout({
   const tid = Number((await params).tid);
   const t = Number.isInteger(tid) ? await getTournament(tid) : null;
   if (!t) notFound();
+  await requireAdmin(t.id);
   const ctx = await getDivisionContext(t.id);
   const counts = ctx.multi
     ? await db

@@ -15,8 +15,8 @@ export const dynamic = "force-dynamic";
  * Re-sending the same messages is harmless.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ tid: string }> }) {
-  if (!(await apiAdmin())) return unauthorized();
   const tid = Number((await params).tid);
+  if (!(await apiAdmin(tid))) return unauthorized();
   let body: { messages?: unknown };
   try {
     body = (await req.json()) as { messages?: unknown };
@@ -48,8 +48,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ tid: st
 
 /** Everything the Hub page shows from the server: courts, attached matches, derived sets, alerts. */
 export async function GET(_req: Request, { params }: { params: Promise<{ tid: string }> }) {
-  if (!(await apiAdmin())) return unauthorized();
   const tid = Number((await params).tid);
+  if (!(await apiAdmin(tid))) return unauthorized();
   const out = await db.transaction(async (tx) => {
     const courts = await hubView(tx as unknown as Tx, tid);
     const alerts = await listAlerts(tx as unknown as Tx, tid);

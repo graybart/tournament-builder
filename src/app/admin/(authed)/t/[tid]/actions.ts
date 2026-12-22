@@ -10,6 +10,7 @@ import { courts, divisions, matches, pools, poolTeams, stages, teams, tournament
 import { bump } from "@/db/mutate";
 import { getSiteSettings, saveSiteSettings } from "@/db/site";
 import { requireAdmin } from "@/lib/session";
+import { isSiteAdmin } from "@/db/accounts";
 import { LOCKED_MESSAGE, isLocked } from "@/lib/lock";
 import { divisionFromForm } from "@/lib/division";
 import { createDivision, deleteDivision, matchDivision } from "@/db/divisions";
@@ -28,8 +29,8 @@ import {
 // ---------- helpers ----------
 
 async function ctx(formData: FormData) {
-  await requireAdmin();
   const tid = intOr(formData.get("tid"), 0);
+  await requireAdmin(tid);
   const [t] = await db.select().from(tournaments).where(eq(tournaments.id, tid));
   if (!t) redirect(withFlash("/admin", "Tournament not found.", "error"));
   return t;
@@ -104,6 +105,7 @@ export async function updateTournament(formData: FormData) {
  */
 export async function updatePublicSite(formData: FormData) {
   const t = await ctx(formData);
+  const siteAdmin = isSiteAdmin((await requireAdmin(t.id)).account);
   const path = `/admin/t/${t.id}`;
   const slug = slugify(str(formData.get("slug")) || t.name);
   const [clash] = await db
@@ -114,6 +116,8 @@ export async function updatePublicSite(formData: FormData) {
   await db.transaction(async (tx) => {
     await tx.update(tournaments).set({ slug, logoUrl: safeUrl(str(formData.get("logoUrl"))) }).where(eq(tournaments.id, t.id));
     const before = await getSiteSettings(tx);
+    // Site-wide settings are for owners and site admins; a tournament admin's form doesn't show them.
+    if (!siteAdmin) return void (await bump(tx, t.id));
     const next = {
       defaultMatchMinutes: clamp(intOr(formData.get("defaultMatchMinutes"), before.defaultMatchMinutes), 5, 600),
       staleAfterMinutes: clamp(intOr(formData.get("staleAfterMinutes"), before.staleAfterMinutes), 1, 60),
@@ -501,7 +505,7 @@ export interface TeamEdit {
  * Nothing is written unless every change is valid.
  */
 export async function saveTeamsAction(tid: number, rows: TeamEdit[], deleted: number[] = []): Promise<{ ok: boolean; message: string }> {
-  await requireAdmin();
+  await requireAdmin(tid);
   if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   const names = new Map<string, string>();
   for (const r of rows) {

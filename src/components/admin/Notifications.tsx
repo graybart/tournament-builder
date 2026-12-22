@@ -27,6 +27,7 @@ const LINK_TEXT: Record<string, string> = {
   swiss_draft: "Publish draw",
   overdue: "Report score",
   idle: "Open Scores",
+  report: "Review report",
 };
 
 
@@ -102,7 +103,7 @@ export function AdminNotifications({ tid }: { tid: number }) {
                     </Link>
                   </span>
                 </span>
-                {(
+                {a.kind !== "report" && (
                   <Button
                     variant="ghost"
                     size="icon-sm"

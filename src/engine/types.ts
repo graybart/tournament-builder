@@ -88,6 +88,19 @@ export interface TournamentSettings {
   locked?: boolean;
   /** Public home page layout (lib/homeBlocks HomeBlock[]; normalized when read). */
   home?: unknown;
+  /** Who besides admins may report scores, and whether their scores wait for an admin. */
+  reporting?: ReportingSettings;
+}
+
+export interface ReportingSettings {
+  /** People with a Scorer account for this event. */
+  scorers?: boolean;
+  /** Anyone with the event's reporting password (they type their name). */
+  password?: boolean;
+  /** Each match's own secret link (for QR codes on score sheets). */
+  links?: boolean;
+  /** Reported scores wait for an admin to approve them (off: they count right away). */
+  approval?: boolean;
 }
 
 export const DEFAULT_SETTINGS: TournamentSettings = {

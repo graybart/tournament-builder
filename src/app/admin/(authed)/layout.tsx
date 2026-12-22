@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { LogOut } from "lucide-react";
+import { LogOut, UserRound, Users } from "lucide-react";
+import { isSiteAdmin } from "@/db/accounts";
 import { requireAdmin } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { logout } from "../actions";
@@ -20,11 +21,22 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             </span>
             Organizer
           </Link>
-          <div className="flex items-center gap-3 text-sm">
-            <span className="hidden text-header-foreground/75 sm:inline">Signed in as {session.name}</span>
+          <div className="flex items-center gap-1 text-sm sm:gap-2">
+            {isSiteAdmin(session.account) && (
+              <Button asChild variant="ghost" size="sm" className="text-header-foreground hover:bg-white/10 hover:text-header-foreground">
+                <Link href="/admin/accounts">
+                  <Users /> <span className="hidden sm:inline">Accounts</span>
+                </Link>
+              </Button>
+            )}
+            <Button asChild variant="ghost" size="sm" className="text-header-foreground hover:bg-white/10 hover:text-header-foreground">
+              <Link href="/admin/me" title="My account">
+                <UserRound /> <span className="hidden max-w-32 truncate sm:inline">{session.name}</span>
+              </Link>
+            </Button>
             <form action={logout}>
               <Button type="submit" variant="ghost" size="sm" className="text-header-foreground hover:bg-white/10 hover:text-header-foreground">
-                <LogOut /> Sign out
+                <LogOut /> <span className="hidden sm:inline">Sign out</span>
               </Button>
             </form>
           </div>

@@ -25,7 +25,7 @@ export async function saveScoreAction(
   matchId: number,
   input: { sets: SetScore[]; status: MatchStatus; expectedVersion: number; reason?: string },
 ): Promise<SaveResult> {
-  const session = await requireAdmin();
+  const session = await requireAdmin(tid);
   const sets = (Array.isArray(input.sets) ? input.sets : []).map((s) => ({ a: Math.trunc(Number(s.a)), b: Math.trunc(Number(s.b)) }));
   if (!["scheduled", "live", "final"].includes(input.status)) return { ok: false, message: "Bad status." };
   try {
@@ -58,7 +58,7 @@ export async function saveScoreAction(
 }
 
 export async function setPoolOverrideAction(tid: number, poolId: number, order: number[] | null) {
-  await requireAdmin();
+  await requireAdmin(tid);
   try {
     await db.transaction(async (tx) => {
       await setPoolOverride(tx, tid, poolId, order && order.length ? order.map(Number) : null);
@@ -74,7 +74,7 @@ export async function setPoolOverrideAction(tid: number, poolId: number, order: 
 
 /** Everything the score dialog needs for one match. */
 export async function getScoreDialogAction(tid: number, matchId: number) {
-  await requireAdmin();
+  await requireAdmin(tid);
   const [t, row] = await Promise.all([getTournament(tid), getMatchForScoring(tid, matchId)]);
   if (!t || !row) return null;
   const { m, stage, court, pool } = row;
