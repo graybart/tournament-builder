@@ -43,7 +43,7 @@ export function BoardSuggestion({
         <span className="text-muted-foreground">The court&rsquo;s scoreboard isn&rsquo;t scoring this match. Change that on the Hub page if it should be.</span>
       </section>
     );
-  const st = boardForTeams(board.state, board.homeIsA);
+  const st = boardForTeams(board.state, board.sides);
   const all = [...(st.sets ?? []).map((x) => ({ a: x.left, b: x.right })), ...(st.left || st.right ? [{ a: st.left, b: st.right }] : [])];
   const sets = all.map((x, i) => (flips[i] ? { a: x.b, b: x.a } : x)).slice(0, maxSets);
   const ago = Math.max(0, Math.round((Date.now() - new Date(board.receivedAt).getTime()) / 1000));
@@ -71,7 +71,7 @@ export function BoardSuggestion({
             </li>
           ))}
           <li className="text-xs text-muted-foreground">
-            {teamA} first, {teamB} second. Flip a set if the scorer had HOME and GUEST the other way round.
+            {teamA} first, {teamB} second, using each set&rsquo;s sides from the Hub page. Flip a set here if it&rsquo;s still the wrong way round.
           </li>
         </ul>
       ) : (

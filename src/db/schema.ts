@@ -138,8 +138,6 @@ export const courtBoards = pgTable("court_boards", {
   matchId: integer().references(() => matches.id, { onDelete: "set null" }),
   /** The director picked the match by hand; auto-attach leaves it alone until it's final. */
   matchPinned: boolean().notNull().default(false),
-  /** HOME on the console is the match's team A. */
-  homeIsA: boolean().notNull().default(true),
   /** Bumped when the unit reboots (its seq numbers start over). */
   boot: integer().notNull().default(0),
   /** Id of the last reboot message applied, so a retried post doesn't bump twice. */
@@ -299,6 +297,12 @@ export const matches = pgTable(
     bracketPos: integer(),
     /** Expected length in minutes; null = the site default. */
     minutes: integer(),
+    /**
+     * Which team the scoreboard's HOME score was, per set (true = team A). A set with no entry
+     * keeps the previous set's sides; set 1 defaults to HOME = team A. Teams may change ends
+     * between sets, and HOME/GUEST follow the end of the court, not the team.
+     */
+    homeSides: jsonb().$type<boolean[]>().notNull().default([]),
     /** Own format when it differs from the stage's (e.g. Swiss round 3 is one set). */
     matchFormat: jsonb().$type<MatchFormat>(),
     /** Short display name, e.g. "1A", "PI2", "B3". */

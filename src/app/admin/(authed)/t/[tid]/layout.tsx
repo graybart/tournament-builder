@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink, Lock } from "lucide-react";
 import { setActiveTournament } from "../../../actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { notFound } from "next/navigation";
 import { getTournament } from "@/db/queries";
 import { AdminTabs } from "@/components/AdminTabs";
-import { CourtAlerts } from "@/components/admin/CourtAlerts";
+import { AdminNotifications } from "@/components/admin/Notifications";
 import { DivisionSwitcher } from "@/components/DivisionSwitcher";
 import { divisionCode, getDivisionContext } from "@/lib/division";
 import { db } from "@/db/client";
@@ -48,13 +48,24 @@ export default async function TournamentLayout({
             {t.isActive ? "Take off home page" : "Make live"}
           </SubmitButton>
         </form>
-        {t.settings.liveScoreboards && <CourtAlerts tid={t.id} />}
+        <AdminNotifications tid={t.id} />
         <Button asChild variant="outline" size="sm">
           <Link href={`/${t.slug}`} target="_blank">
             Public site <ExternalLink />
           </Link>
         </Button>
       </div>
+      {t.settings.locked && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning bg-warning/15 px-3 py-2 text-sm">
+          <Lock className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <strong>Locked for event day.</strong> The schedule, format and teams can&rsquo;t change; scores, Swiss draws, bracket lines and scoreboard overrides still work.
+          </span>
+          <Link href={`/admin/t/${t.id}#lock`} className="font-semibold text-link underline-offset-2 hover:underline">
+            Unlock in Settings
+          </Link>
+        </div>
+      )}
       <AdminTabs tid={t.id} advanced={!!(t.settings.streamLinks || t.settings.liveScoreboards)} />
       {ctx.multi && ctx.divisions.length > 0 && (
         <DivisionSwitcher

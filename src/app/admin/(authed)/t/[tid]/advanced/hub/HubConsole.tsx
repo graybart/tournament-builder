@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { ArrowLeftRight, ChevronDown, CircleAlert, FlaskConical, Plug, Radio, Send, Unplug, Usb } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, CircleAlert, Plug, Radio, Send, TerminalSquare, Unplug, Usb } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseLine, signalLevel, type HeartbeatMsg, type HubStatusMsg, type InfoMsg, type PostedMsg, type ScoreMsg } from "@/lib/hub/protocol";
 import { createHubConnection, serialSupported, type HubConnection, type HubConnState } from "@/lib/hub/serial";
-import { HubSimulator } from "@/lib/hub/simulator";
-import { toTeamSets, type Derived } from "@/engine/setInference";
+import { homeIsA, toTeamSets, type Derived } from "@/engine/setInference";
 import type { MatchFormat, SetScore } from "@/engine/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { confirmResultAction, setCourtMatchAction, swapSidesAction } from "./actions";
+import { confirmResultAction, setCourtMatchAction, setSetSideAction } from "./actions";
 
 // ---------- server view (GET /api/admin/t/<tid>/hub) ----------
 
@@ -32,13 +31,14 @@ interface ServerMatch {
   version: number;
   sets: SetScore[];
   format: MatchFormat;
+  /** Per set: HOME was team A. */
+  sides: boolean[];
 }
 interface ServerCourt {
   court: { id: number; name: string; hubCourt: number | null };
   board: {
     matchId: number | null;
     pinned: boolean;
-    homeIsA: boolean;
     heardAt: string;
     raw: { home: number; away: number; set: number; hs: number; as: number } | null;
     rssi: number | null;
@@ -73,9 +73,6 @@ export function HubConsole({ tid }: { tid: number }) {
   const [conn, setConn] = useState<HubConnState>("idle");
   const [connDetail, setConnDetail] = useState<string | null>(null);
   const [supported, setSupported] = useState(true);
-  const [simOn, setSimOn] = useState(false);
-  const [simSpeed, setSimSpeed] = useState(5);
-  const [simBo3, setSimBo3] = useState(false);
   const [heard, setHeard] = useState<Map<number, Heard>>(() => new Map());
   const [hubInfo, setHubInfo] = useState<InfoMsg | null>(null);
   const [hubStatus, setHubStatus] = useState<(HubStatusMsg & { at: number }) | null>(null);
@@ -86,7 +83,6 @@ export function HubConsole({ tid }: { tid: number }) {
   const [, setTick] = useState(0);
 
   const connRef = useRef<HubConnection | null>(null);
-  const simRef = useRef<HubSimulator | null>(null);
   const outbox = useRef<PostedMsg[]>([]);
   const lastHbPost = useRef(new Map<number, number>());
   const showJsonRef = useRef(false);
@@ -191,30 +187,14 @@ export function HubConsole({ tid }: { tid: number }) {
     };
   }, [refresh]);
 
-  // Simulator.
-  useEffect(() => () => simRef.current?.stop(), []);
-  const toggleSim = () => {
-    if (simRef.current) {
-      simRef.current.stop();
-      simRef.current = null;
-      setSimOn(false);
-      return;
-    }
-    const mapped = (server?.courts ?? []).map((c) => c.court.hubCourt).filter((n): n is number => n !== null);
-    const courts = mapped.length ? mapped : [1, 2, 3, 4, 5, 6];
-    const sim = new HubSimulator({ courts, speed: simSpeed, mistakes: 0.35, bestOf3: simBo3 }, onLine);
-    simRef.current = sim;
-    sim.start();
-    setSimOn(true);
-    addLog(`simulating courts ${courts.join(", ")} at ${simSpeed}× speed, ${simBo3 ? "best of 3" : "2 sets"} per match`);
-  };
   const send = (cmd: string) => {
-    if (simRef.current) simRef.current.command(cmd);
-    else void connRef.current?.send(cmd);
-    addLog(`> ${cmd}`);
+    const c = cmd.trim();
+    if (!c) return;
+    void connRef.current?.send(c);
+    addLog(`> ${c}`);
   };
 
-  const mappedHub = new Set((server?.courts ?? []).map((c) => c.court.hubCourt));
+  const mappedHub = new Set((server?.courts ?? []).map((c) => c.court.hubCourt).filter(Boolean));
   const unmapped = [...heard.keys()].filter((n) => !mappedHub.has(n)).sort((a, b) => a - b);
   const teamName = (id: number | null) => (id ? (server?.teams[id] ?? "?") : "TBD");
 
@@ -224,18 +204,8 @@ export function HubConsole({ tid }: { tid: number }) {
         conn={conn}
         detail={connDetail}
         supported={supported}
-        simOn={simOn}
-        simSpeed={simSpeed}
-        simBo3={simBo3}
-        setSimBo3={setSimBo3}
-        setSimSpeed={(v) => {
-          setSimSpeed(v);
-          simRef.current?.setSpeed(v);
-        }}
         onConnect={() => void connRef.current?.connect()}
         onDisconnect={() => void connRef.current?.disconnect()}
-        onToggleSim={toggleSim}
-        onSend={send}
         hubInfo={hubInfo}
         hubStatus={hubStatus}
         posting={posting}
@@ -255,7 +225,7 @@ export function HubConsole({ tid }: { tid: number }) {
         </Alert>
       )}
 
-      {server && server.courts.every((c) => c.court.hubCourt === null) && (
+      {server && server.courts.every((c) => !c.court.hubCourt) && (
         <Alert variant="warning">
           <CircleAlert />
           <AlertTitle>No court has a Hub court # yet</AlertTitle>
@@ -271,28 +241,88 @@ export function HubConsole({ tid }: { tid: number }) {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {(server?.courts ?? [])
-          .filter((c) => c.court.hubCourt !== null)
+          .filter((c) => !!c.court.hubCourt)
           .map((c) => (
             <CourtCard key={c.court.id} tid={tid} c={c} heard={heard.get(c.court.hubCourt!) ?? null} teamName={teamName} alerts={server!.alerts.filter((a) => a.courtId === c.court.id)} onChanged={refresh} />
           ))}
       </div>
 
-      <Collapsible className="rounded-xl border bg-card">
-        <CollapsibleTrigger className="group flex min-h-11 w-full items-center justify-between px-4 text-sm font-semibold">
-          Debug log ({log.length})
-          <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-2 border-t p-3">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={showJson} onChange={(e) => setShowJson(e.target.checked)} className="size-4" /> Show every JSON message too
-          </label>
+      <DebugPanel connected={conn === "connected"} log={log} showJson={showJson} setShowJson={setShowJson} onSend={send} onClear={() => setLog([])} />
+    </div>
+  );
+}
+
+/**
+ * Commands and the raw log, kept out of the way so nobody changes a device by accident.
+ * Device setup (roles, court numbers…) will live here once the firmware commands are settled.
+ */
+function DebugPanel({
+  connected,
+  log,
+  showJson,
+  setShowJson,
+  onSend,
+  onClear,
+}: {
+  connected: boolean;
+  log: string[];
+  showJson: boolean;
+  setShowJson: (v: boolean) => void;
+  onSend: (cmd: string) => void;
+  onClear: () => void;
+}) {
+  const [cmd, setCmd] = useState("");
+  return (
+    <Collapsible className="rounded-xl border bg-card">
+      <CollapsibleTrigger className="group flex min-h-11 w-full items-center justify-between px-4 text-sm font-semibold">
+        <span className="flex items-center gap-2">
+          <TerminalSquare className="size-4" /> Debug
+        </span>
+        <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4 border-t p-3">
+        <section className="flex flex-col gap-2" aria-label="Hub commands">
+          <h3 className="text-xs font-bold tracking-wider text-muted-foreground uppercase">Commands</h3>
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["info", "Hub details"],
+              ["stats", "Per-court counts"],
+              ["help", "List commands"],
+            ].map(([c, what]) => (
+              <Button key={c} type="button" variant="outline" size="sm" disabled={!connected} onClick={() => onSend(c!)} title={what}>
+                <Send /> {c}
+              </Button>
+            ))}
+          </div>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSend(cmd);
+              setCmd("");
+            }}
+          >
+            <Input value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="Send a command to the hub…" aria-label="Command" className="font-mono" disabled={!connected} />
+            <Button type="submit" variant="outline" disabled={!connected || !cmd.trim()}>
+              Send
+            </Button>
+          </form>
+          {!connected && <p className="text-xs text-muted-foreground">Connect the hub to send commands.</p>}
+        </section>
+        <section className="flex flex-col gap-2" aria-label="Log">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold tracking-wider text-muted-foreground uppercase">Log ({log.length})</h3>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={showJson} onChange={(e) => setShowJson(e.target.checked)} className="size-4" /> Show every JSON message
+            </label>
+          </div>
           <pre className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed">{log.length ? log.slice().reverse().join("\n") : "Nothing yet."}</pre>
-          <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setLog([])}>
+          <Button type="button" variant="ghost" size="sm" className="self-start" onClick={onClear}>
             Clear log
           </Button>
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
+        </section>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -309,20 +339,12 @@ function ConnectionCard(p: {
   conn: HubConnState;
   detail: string | null;
   supported: boolean;
-  simOn: boolean;
-  simSpeed: number;
-  setSimSpeed: (v: number) => void;
-  simBo3: boolean;
-  setSimBo3: (v: boolean) => void;
   onConnect: () => void;
   onDisconnect: () => void;
-  onToggleSim: () => void;
-  onSend: (cmd: string) => void;
   hubInfo: InfoMsg | null;
   hubStatus: (HubStatusMsg & { at: number }) | null;
   posting: { ok: boolean; at: number | null; error: string | null; queued: number };
 }) {
-  const live = p.conn === "connected" || p.simOn;
   return (
     <Card>
       <CardHeader>
@@ -330,11 +352,7 @@ function ConnectionCard(p: {
           <Usb className="size-5" /> Scoreboard hub
         </CardTitle>
         <CardAction>
-          {p.simOn ? (
-            <Badge variant="warning">SIMULATED</Badge>
-          ) : (
-            <Badge variant={p.conn === "connected" ? "live" : p.conn === "unplugged" || p.conn === "error" ? "destructive" : "secondary"}>{STATE_TEXT[p.conn].toUpperCase()}</Badge>
-          )}
+          <Badge variant={p.conn === "connected" ? "live" : p.conn === "unplugged" || p.conn === "error" ? "destructive" : "secondary"}>{STATE_TEXT[p.conn].toUpperCase()}</Badge>
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -342,10 +360,10 @@ function ConnectionCard(p: {
           <Alert variant="warning">
             <CircleAlert />
             <AlertTitle>Use Chrome or Edge on a computer</AlertTitle>
-            <AlertDescription>Reading the USB hub needs Web Serial, which only desktop Chrome and Edge have. You can still try the page with the simulator.</AlertDescription>
+            <AlertDescription>Reading the USB hub needs Web Serial, which only desktop Chrome and Edge have. Open this page there on the scorer&rsquo;s-desk laptop.</AlertDescription>
           </Alert>
         )}
-        {p.conn === "unplugged" && !p.simOn && (
+        {p.conn === "unplugged" && (
           <Alert variant="destructive">
             <Unplug />
             <AlertTitle>Hub unplugged</AlertTitle>
@@ -359,41 +377,10 @@ function ConnectionCard(p: {
               <Unplug /> Disconnect
             </Button>
           ) : (
-            <Button type="button" onClick={p.onConnect} disabled={p.simOn}>
+            <Button type="button" onClick={p.onConnect}>
               <Plug /> Connect hub
             </Button>
           ))}
-          <Button type="button" variant={p.simOn ? "outline-destructive" : "outline"} onClick={p.onToggleSim} disabled={p.conn === "connected"}>
-            <FlaskConical /> {p.simOn ? "Stop simulating" : "Simulate hub"}
-          </Button>
-          {!p.simOn && (
-            <label className="flex items-center gap-2 text-sm">
-              Simulated matches
-              <NativeSelect value={p.simBo3 ? "3" : "2"} onChange={(e) => p.setSimBo3(e.target.value === "3")} className="h-9 w-36" wrapperClassName="w-auto">
-                <NativeSelectOption value="2">2 sets to 25</NativeSelectOption>
-                <NativeSelectOption value="3">Best of 3</NativeSelectOption>
-              </NativeSelect>
-            </label>
-          )}
-          {p.simOn && (
-            <label className="flex items-center gap-2 text-sm">
-              Speed
-              <NativeSelect value={String(p.simSpeed)} onChange={(e) => p.setSimSpeed(Number(e.target.value))} className="h-9 w-24" wrapperClassName="w-auto">
-                {[1, 5, 20, 60].map((v) => (
-                  <NativeSelectOption key={v} value={v}>
-                    {v}×
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </label>
-          )}
-          <span className="flex gap-1">
-            {["info", "stats", "help"].map((c) => (
-              <Button key={c} type="button" variant="ghost" size="sm" disabled={!live} onClick={() => p.onSend(c)}>
-                <Send /> {c}
-              </Button>
-            ))}
-          </span>
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
           <Stat label="Firmware">{p.hubInfo ? `${p.hubInfo.fw} · ch ${p.hubInfo.chan}` : "—"}</Stat>
@@ -455,7 +442,7 @@ function CourtCard({
 }) {
   const [pending, start] = useTransition();
   const [moveTo, setMoveTo] = useState<number | null | undefined>(undefined);
-  const [confirming, setConfirming] = useState<{ match: ServerMatch; derived: Derived; homeIsA: boolean } | null>(null);
+  const [confirming, setConfirming] = useState<{ match: ServerMatch; derived: Derived } | null>(null);
   const b = c.board;
   const attached = c.matches.find((m) => m.id === b?.matchId) ?? null;
   // Signal and "last heard": what this page heard itself, else what the server last stored.
@@ -466,9 +453,6 @@ function CourtCard({
   const level = signalLevel(rssi);
   const stale = !lastAt || Date.now() - lastAt > 15_000;
   const d = b?.derived ?? null;
-  const homeIsA = b?.homeIsA ?? true;
-  const home = attached ? teamName(homeIsA ? attached.teamAId : attached.teamBId) : "HOME";
-  const away = attached ? teamName(homeIsA ? attached.teamBId : attached.teamAId) : "GUEST";
   const run = (fn: () => Promise<{ ok: boolean; message: string }>) =>
     start(async () => {
       const r = await fn();
@@ -527,45 +511,10 @@ function CourtCard({
                 </NativeSelectOption>
               ))}
           </NativeSelect>
-          {attached && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>
-                HOME = <strong>{home}</strong>, GUEST = <strong>{away}</strong>
-              </span>
-              <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => run(() => swapSidesAction(tid, c.court.id))}>
-                <ArrowLeftRight /> Swap sides
-              </Button>
-            </div>
-          )}
           {!attached && <p className="text-sm text-muted-foreground">No match to score on this court (none left, or teams not known yet).</p>}
         </div>
 
-        {attached && d && (
-          <div className="flex flex-col gap-1 text-sm">
-            <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">Worked out from the score history</span>
-            {d.sets.length > 0 && (
-              <p className="tabular-nums">
-                Finished:{" "}
-                {d.sets.map((s, i) => (
-                  <span key={i} className="mr-3">
-                    S{i + 1} {s.home}–{s.away}
-                  </span>
-                ))}
-              </p>
-            )}
-            {!d.over ? (
-              <p className="tabular-nums">
-                Set {d.setNo}:{" "}
-                <strong>
-                  {home} {d.current.home} – {d.current.away} {away}
-                </strong>
-              </p>
-            ) : (
-              <p className="font-semibold text-live">Match over on the scoreboard.</p>
-            )}
-            {!hasPoints && <p className="text-muted-foreground">No points yet.</p>}
-          </div>
-        )}
+        {attached && d && <SetsTable tid={tid} courtId={c.court.id} match={attached} derived={d} teamName={teamName} pending={pending} run={run} />}
 
         {alerts.filter((a) => a.kind !== "confirm" && a.kind !== "unconfirmed").length > 0 && (
           <ul className="flex flex-col gap-1.5">
@@ -588,7 +537,7 @@ function CourtCard({
               <span className="min-w-0 flex-1">
                 <strong>M{m.number}</strong> is over on the scoreboard: {w.derived.sets.map((s) => `${s.home}–${s.away}`).join(", ")}
               </span>
-              <Button type="button" size="sm" onClick={() => setConfirming({ match: m, derived: w.derived, homeIsA: m.id === b?.matchId ? homeIsA : true })}>
+              <Button type="button" size="sm" onClick={() => setConfirming({ match: m, derived: w.derived })}>
                 Confirm result
               </Button>
             </div>
@@ -646,7 +595,6 @@ function CourtCard({
           tid={tid}
           match={confirming.match}
           derived={confirming.derived}
-          homeIsA={confirming.homeIsA}
           teamName={teamName}
           onClose={() => setConfirming(null)}
           onSaved={onChanged}
@@ -656,12 +604,78 @@ function CourtCard({
   );
 }
 
+/**
+ * The match's sets as the scoreboard reported them, one row per set, with which team was HOME in
+ * that set. HOME/GUEST follow the end of the court, so when teams change ends the director flips
+ * that set; later sets follow it unless flipped again.
+ */
+function SetsTable({
+  tid,
+  courtId,
+  match,
+  derived,
+  teamName,
+  pending,
+  run,
+}: {
+  tid: number;
+  courtId: number;
+  match: ServerMatch;
+  derived: Derived;
+  teamName: (id: number | null) => string;
+  pending: boolean;
+  run: (fn: () => Promise<{ ok: boolean; message: string }>) => void;
+}) {
+  const rows = [...derived.sets.map((s, i) => ({ i, s, live: false })), ...(derived.over ? [] : [{ i: derived.sets.length, s: derived.current, live: true }])];
+  const a = teamName(match.teamAId);
+  const b = teamName(match.teamBId);
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">Sets (worked out from the score history)</span>
+      <ul className="flex flex-col divide-y rounded-lg border">
+        {rows.map(({ i, s, live }) => {
+          const aHome = homeIsA(match.sides, i);
+          const ta = aHome ? s.home : s.away;
+          const tb = aHome ? s.away : s.home;
+          return (
+            <li key={i} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2", live && "bg-live/5")}>
+              <span className="w-14 font-semibold">
+                Set {i + 1}
+                {live && <span className="block text-[10px] font-bold text-live uppercase">now</span>}
+              </span>
+              <span className="min-w-0 flex-1 tabular-nums">
+                {a} <strong>{ta}</strong> – <strong>{tb}</strong> {b}
+              </span>
+              <span className="text-xs text-muted-foreground">HOME: {aHome ? a : b}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8"
+                disabled={pending}
+                aria-label={`Set ${i + 1}: make ${aHome ? b : a} HOME`}
+                onClick={() => run(() => setSetSideAction(tid, courtId, match.id, i, !aHome))}
+              >
+                <ArrowLeftRight /> Switch
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {derived.over && <p className="font-semibold text-live">Match over on the scoreboard.</p>}
+      {rows.length === 1 && rows[0]!.s.home + rows[0]!.s.away === 0 && <p className="text-muted-foreground">No points yet.</p>}
+      <p className="text-xs text-muted-foreground">
+        HOME/GUEST follow the end of the court. When the teams change ends, press Switch on that set; later sets follow it.
+      </p>
+    </div>
+  );
+}
+
 /** Pre-filled with the sets worked out from the scoreboard; editable before saving as final. */
 function ConfirmDialog({
   tid,
   match,
   derived,
-  homeIsA,
   teamName,
   onClose,
   onSaved,
@@ -669,12 +683,11 @@ function ConfirmDialog({
   tid: number;
   match: ServerMatch;
   derived: Derived;
-  homeIsA: boolean;
   teamName: (id: number | null) => string;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [rows, setRows] = useState(() => toTeamSets(derived.sets, homeIsA).map((s) => ({ a: String(s.a), b: String(s.b) })));
+  const [rows, setRows] = useState(() => toTeamSets(derived.sets, match.sides).map((s) => ({ a: String(s.a), b: String(s.b) })));
   const [pending, start] = useTransition();
   const a = teamName(match.teamAId);
   const bName = teamName(match.teamBId);
@@ -695,7 +708,8 @@ function ConfirmDialog({
         <DialogHeader>
           <DialogTitle>Confirm M{match.number}</DialogTitle>
           <DialogDescription>
-            Worked out from the scoreboard. Check it against the scoresheet, fix anything that&rsquo;s off, then confirm. It counts in standings and brackets once confirmed.
+            Worked out from the scoreboard, using each set&rsquo;s sides. Check it against the scoresheet, fix anything that&rsquo;s off (the ⇄ button swaps a set), then confirm.
+            It counts in standings and brackets once confirmed.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">

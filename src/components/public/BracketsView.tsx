@@ -13,8 +13,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useLive } from "./LiveProvider";
-import { Empty, MatchCard, MatchMenu, PageTitle, Panel, TeamLink, hrefs, shortCourt, winnerSide } from "./bits";
-import { BackLink, PrevNext } from "./PoolsView";
+import { CollapseAll, CollapseGroup, Empty, MatchCard, MatchMenu, PageTitle, Panel, TeamLink, hrefs, shortCourt, winnerSide } from "./bits";
+import { BackLink, ScheduleSwitcher } from "./PoolsView";
 import { StandingsMini } from "./StandingsMini";
 
 const STATUS_TEXT = {
@@ -29,18 +29,14 @@ export function BracketStageView({ stageId }: { stageId: number }) {
   const { view, snap } = useLive();
   const s = view.stageById.get(stageId);
   if (!s || s.type === "pool") return <Empty>Bracket not found.</Empty>;
-  const siblings = view.stagesOfDivision(s.divisionId).filter((x) => x.type !== "pool");
-  const i = siblings.findIndex((x) => x.id === s.id);
-  const prev = siblings[i - 1];
-  const next = siblings[i + 1];
   const div = view.division(s.divisionId);
 
   const header = (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {div && <BackLink href={hrefs.division(view, div.id)}>{view.multi ? div.name : "Schedule"}</BackLink>}
         <span className="flex-1" />
-        <PrevNext view={view} prev={prev ? { id: prev.id, name: prev.name } : null} next={next ? { id: next.id, name: next.name } : null} kind="stage" />
+        <ScheduleSwitcher view={view} divisionId={s.divisionId} current={`stage:${s.id}`} />
       </div>
       <PageTitle sub={`${s.type === "swiss" ? `${snap.swiss[s.id]?.length ?? 0} teams · ${s.rounds} rounds` : `${snap.seeds[s.id]?.length ?? 0} teams`} · ${view.formatText(s.id)}`}>
         {view.multi && div ? <span className="text-muted-foreground">{view.divisionCode(div.id)} · </span> : null}
@@ -54,8 +50,10 @@ export function BracketStageView({ stageId }: { stageId: number }) {
     const rows = snap.swiss[stageId] ?? [];
     const rounds = [...new Set(ms.map((m) => m.round))].sort((a, b) => b - a);
     return (
+      <CollapseGroup>
       <div className="flex flex-col gap-4">
         {header}
+        <CollapseAll className="-mt-2 self-end" />
         <Panel title="Standings" id="swiss-standings">
           <StandingsMini view={view} rows={rows} caption={`${s.name} standings`} showSplits={s.format.mode === "fixed_sets"} />
         </Panel>
@@ -73,6 +71,7 @@ export function BracketStageView({ stageId }: { stageId: number }) {
         ))}
         {!rounds.length && <Empty>Round 1 will be posted when pool play is final.</Empty>}
       </div>
+      </CollapseGroup>
     );
   }
 

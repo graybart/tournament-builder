@@ -44,9 +44,9 @@ export function FavoritesView() {
   );
 }
 
-function FavoriteCard({ teamId }: { teamId: number }) {
+export function FavoriteCard({ teamId, defaultOpen = true }: { teamId: number; defaultOpen?: boolean }) {
   const { view } = useLive();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border bg-card text-card-foreground shadow-xs">
       <div className={cn("flex items-start gap-1 rounded-t-xl bg-card py-1 pr-2 pl-1", open && "sticky top-14 z-20 border-b")}>

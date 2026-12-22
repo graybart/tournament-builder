@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inferSets, toTeamSets, type ConsoleScore } from "../setInference";
+import { homeIsA, inferSets, toTeamSets, withSide, type ConsoleScore } from "../setInference";
 import type { MatchFormat } from "../types";
 
 const BO3: MatchFormat = { mode: "best_of", sets: 3, targets: [25, 25, 15], winBy: 2 };
@@ -95,10 +95,16 @@ describe("inferSets", () => {
     expect(d.sets).toEqual([{ home: 29, away: 28 }]);
   });
 
-  it("maps HOME/GUEST to team A/B, with per-set flips", () => {
-    expect(toTeamSets([{ home: 25, away: 20 }, { home: 18, away: 25 }], false, [false, true])).toEqual([
-      { a: 20, b: 25 },
-      { a: 18, b: 25 },
-    ]);
+  it("maps HOME/GUEST to team A/B per set; a set without its own sides keeps the previous set's", () => {
+    const sets = [
+      { home: 25, away: 20 },
+      { home: 18, away: 25 },
+      { home: 15, away: 9 },
+    ];
+    expect(toTeamSets(sets, [])).toEqual([{ a: 25, b: 20 }, { a: 18, b: 25 }, { a: 15, b: 9 }]);
+    // Teams changed ends after set 1: HOME is team B in sets 2 and 3.
+    expect(toTeamSets(sets, [true, false])).toEqual([{ a: 25, b: 20 }, { a: 25, b: 18 }, { a: 9, b: 15 }]);
+    expect(withSide([], 2, false)).toEqual([true, true, false]);
+    expect(homeIsA([true, false], 5)).toBe(false);
   });
 });

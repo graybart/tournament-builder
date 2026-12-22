@@ -12,6 +12,7 @@ import { clearDivisionFormat, discardDraw, proposeDraw, publishDraw, setDrawPair
 import { reseedBracket, resolveReview, setSeed, unpinTeams } from "@/db/brackets";
 import { applyPlan, savePlan } from "@/db/plan";
 import { requireAdmin } from "@/lib/session";
+import { LOCKED_MESSAGE, isLocked } from "@/lib/lock";
 import { intOr, str, withFlash } from "@/lib/util";
 import { fromTemplate, toTemplate, type FormatPlan } from "@/engine/plan";
 
@@ -24,6 +25,7 @@ async function divisionOf(tid: number, divisionId: number) {
 
 export async function savePlanAction(tid: number, divisionId: number, plan: FormatPlan): Promise<Result> {
   await requireAdmin();
+  if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   if (!(await divisionOf(tid, divisionId))) return { ok: false, message: "Division not found." };
   await db.transaction((tx) => savePlan(tx, tid, divisionId, plan));
   return { ok: true, message: "Draft saved." };
@@ -31,6 +33,7 @@ export async function savePlanAction(tid: number, divisionId: number, plan: Form
 
 export async function buildPlanAction(tid: number, divisionId: number, plan: FormatPlan): Promise<Result> {
   await requireAdmin();
+  if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   try {
     const out = await db.transaction(async (tx) => {
       await clearSnapshots(tx, tid);
@@ -56,6 +59,7 @@ export async function resetDivisionForm(formData: FormData) {
   const div = await divisionOf(tid, intOr(formData.get("div"), 0));
   const path = `/admin/t/${tid}/format`;
   if (!div) redirect(withFlash(path, "Division not found.", "error"));
+  if (await isLocked(tid)) redirect(withFlash(path, LOCKED_MESSAGE, "error"));
   if (str(formData.get("confirm")).trim().toLowerCase() !== "reset") redirect(withFlash(path, "Type RESET to confirm. Nothing was deleted.", "error"));
   await db.transaction(async (tx) => {
     await clearSnapshots(tx, tid);

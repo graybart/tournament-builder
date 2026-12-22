@@ -16,7 +16,7 @@ export function useLiveBoards() {
   const forMatch = (m: SnapMatch): LiveBoard | null => {
     if (m.status === "final") return null;
     const b = board(m.courtId);
-    return b && b.matchId === m.id ? { ...b, state: boardForTeams(b.state, b.homeIsA) } : null;
+    return b && b.matchId === m.id ? { ...b, state: boardForTeams(b.state, b.sides) } : null;
   };
   return { board, forMatch };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLeaveGuard } from "@/components/admin/DirtyForm";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -47,12 +48,8 @@ export function TeamsEditor({
   useEffect(() => setRows(initial), [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = useMemo(() => JSON.stringify(rows) !== key, [rows, key]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  // Ask before leaving (links, reload, closing the tab) with unsaved edits.
+  useLeaveGuard(dirty);
 
   const live = rows.filter((r) => !r.deleted);
   const seeds = live.map((r) => r.seed).filter((s): s is number => !!s);

@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, ClipboardList } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ChevronLeft, ClipboardList } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { View } from "@/lib/publicView";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useLive } from "./LiveProvider";
-import { Empty, MatchCard, MatchMenu, PageTitle, Panel, StatusBadges, TeamLink, hrefs, shortCourt, timeText, winnerSide } from "./bits";
+import { CollapseAll, CollapseGroup, Empty, MatchCard, MatchMenu, PageTitle, Panel, StatusBadges, TeamLink, hrefs, shortCourt, timeText, winnerSide } from "./bits";
 import { StandingsMini } from "./StandingsMini";
 import { FutureList } from "./TeamParts";
 
@@ -18,25 +20,23 @@ export function PoolView({ poolId }: { poolId: number }) {
   const p = view.poolById.get(poolId);
   if (!p) return <Empty>Pool not found.</Empty>;
   const stage = view.stageById.get(p.stageId);
-  const siblings = view.poolsOfStage(p.stageId);
-  const i = siblings.findIndex((x) => x.id === p.id);
-  const prev = siblings[i - 1];
-  const next = siblings[i + 1];
   const ms = view.poolMatches(p.id);
   const results = ms.filter((m) => m.status === "final").reverse();
   const div = stage ? view.division(stage.divisionId) : null;
 
   return (
+    <CollapseGroup>
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {div && <BackLink href={`${hrefs.division(view, div.id)}?tab=schedule&round=0`}>{view.multi ? div.name : "Schedule"}</BackLink>}
         <span className="flex-1" />
-        <PrevNext view={view} prev={prev ? { id: prev.id, name: prev.name } : null} next={next ? { id: next.id, name: next.name } : null} kind="pool" />
+        {stage && <ScheduleSwitcher view={view} divisionId={stage.divisionId} current={`pool:${p.id}`} />}
       </div>
       <PageTitle sub={`${view.formatText(p.stageId)} · ${view.courtsOf(ms).map((c) => c.name).join(", ") || "Courts TBD"} · ${p.completed}/${p.total} played`}>
         {view.multi && div ? <span className="text-muted-foreground">{view.divisionCode(div.id)} · </span> : null}
         {p.name}
       </PageTitle>
+      <CollapseAll className="-mt-2 self-end" />
 
       <Panel title="Standings" id="standings-h">
         {p.overridden && (
@@ -67,6 +67,7 @@ export function PoolView({ poolId }: { poolId: number }) {
         <FutureList view={view} poolId={p.id} />
       </Panel>
     </div>
+    </CollapseGroup>
   );
 }
 
@@ -131,36 +132,36 @@ export function BackLink({ href, children }: { href: string; children: React.Rea
   );
 }
 
-export function PrevNext({
-  view,
-  prev,
-  next,
-  kind,
-}: {
-  view: View;
-  prev: { id: number; name: string } | null;
-  next: { id: number; name: string } | null;
-  kind: "pool" | "stage";
-}) {
-  const href = (id: number) => (kind === "pool" ? hrefs.pool(view, id) : hrefs.stage(view, id));
+/**
+ * Jump to any schedule in the division: every pool and every Swiss or bracket stage, grouped by
+ * round (so from Pool X you can go straight to the Swiss or the Silver Play-In).
+ */
+export function ScheduleSwitcher({ view, divisionId, current }: { view: View; divisionId: number; current: string }) {
+  const router = useRouter();
+  const rounds = view.roundsOfDivision(divisionId);
+  const href = (key: string) => {
+    const [kind, id] = key.split(":");
+    return kind === "pool" ? hrefs.pool(view, Number(id)) : hrefs.stage(view, Number(id));
+  };
   return (
-    <span className="flex gap-1.5">
-      {prev && (
-        <Button asChild variant="outline" size="sm" className="rounded-full">
-          <Link prefetch={false} href={href(prev.id)} aria-label={`Previous: ${prev.name}`}>
-            <ChevronLeft />
-            {prev.name}
-          </Link>
-        </Button>
-      )}
-      {next && (
-        <Button asChild variant="outline" size="sm" className="rounded-full">
-          <Link prefetch={false} href={href(next.id)} aria-label={`Next: ${next.name}`}>
-            {next.name}
-            <ChevronRight />
-          </Link>
-        </Button>
-      )}
-    </span>
+    <NativeSelect aria-label="Go to another schedule" value={current} onChange={(e) => router.push(href(e.target.value))} className="h-9 min-w-44" wrapperClassName="w-auto">
+      {rounds.map((r) => (
+        <optgroup key={r.index} label={r.label}>
+          {r.stages.flatMap((st) =>
+            st.type === "pool"
+              ? view.poolsOfStage(st.id).map((pl) => (
+                  <NativeSelectOption key={`pool:${pl.id}`} value={`pool:${pl.id}`}>
+                    {pl.name}
+                  </NativeSelectOption>
+                ))
+              : [
+                  <NativeSelectOption key={`stage:${st.id}`} value={`stage:${st.id}`}>
+                    {st.name}
+                  </NativeSelectOption>,
+                ],
+          )}
+        </optgroup>
+      ))}
+    </NativeSelect>
   );
 }

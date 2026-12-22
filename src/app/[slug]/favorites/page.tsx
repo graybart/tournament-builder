@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { FavoritesView } from "@/components/public/FavoritesView";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Favorites" };
-
-export default function Page() {
-  return <FavoritesView />;
+/** Moved to the home page. */
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+  redirect(`/${(await params).slug}`);
 }

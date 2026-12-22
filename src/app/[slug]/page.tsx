@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { TeamsView } from "@/components/public/TeamsView";
+import { HomeView } from "@/components/public/HomeView";
 
-export const metadata: Metadata = { title: "Teams" };
-
+/** The public home page: favorites, search, live matches, event info and the organizer's blocks. */
 export default function Page() {
-  return <TeamsView />;
+  return <HomeView />;
 }

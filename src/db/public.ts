@@ -4,6 +4,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "./client";
 import { bracketSeeds, courtBoards, courts, divisions, matches, pools, poolTeams, stages, teams, tournaments } from "./schema";
 import { sideLabels, swissFinalOrder, swissPlaceholders } from "./format";
+import { normalizeHome } from "@/lib/homeBlocks";
 import { getSiteSettings } from "./site";
 import { poolStandings } from "@/lib/poolStandings";
 import type { BracketStageConfig, SwissStageConfig } from "@/engine/types";
@@ -112,6 +113,7 @@ export const getPublicSnapshot = cache(async (slug: string): Promise<Snapshot | 
           multiDivision: !!t.settings.multiDivision,
           about: t.about,
           logoUrl: t.logoUrl,
+          home: normalizeHome(t.settings.home),
         },
         divisions: divs.map((d) => ({ id: d.id, name: d.name, code: d.code, courtIds: d.courtIds })),
         // Advanced features only reach viewers while they're turned on.

@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "driz
 import type { Tx } from "./client";
 import { courtAlerts, courtBoards, courtScoreEvents, courts, divisions, matches, stages, tournaments } from "./schema";
 import { saveScore } from "./scores";
-import { inferSets, type ConsoleScore, type Derived } from "@/engine/setInference";
+import { inferSets, withSide, type ConsoleScore, type Derived } from "@/engine/setInference";
 import { formatSets } from "@/engine/score";
 import type { MatchFormat, SetScore } from "@/engine/types";
 import type { PostedMsg } from "@/lib/hub/protocol";
@@ -68,8 +68,9 @@ export async function deriveMatch(tx: Tx, courtId: number, m: { id: number; form
  * are ignored, and a reboot starts the court's seq numbers over.
  */
 export async function ingestHub(tx: Tx, tournamentId: number, msgs: PostedMsg[], now = new Date()) {
+  await fillHubCourts(tx, tournamentId);
   const courtRows = await tx.select({ id: courts.id, hub: courts.hubCourt, name: courts.name }).from(courts).where(eq(courts.tournamentId, tournamentId));
-  const byHub = new Map(courtRows.filter((c) => c.hub !== null).map((c) => [c.hub!, c]));
+  const byHub = new Map(courtRows.filter((c) => c.hub !== null && c.hub > 0).map((c) => [c.hub!, c]));
   const groups = new Map<number, PostedMsg[]>();
   for (const m of msgs) groups.set(m.court, [...(groups.get(m.court) ?? []), m]);
   const result = { courts: 0, newScores: 0, unmapped: [] as number[], statusChanged: false };
@@ -181,7 +182,6 @@ export async function refreshCourt(tx: Tx, tournamentId: number, courtId: number
   const b = await boardFor(tx, tournamentId, courtId);
   let matchId = b.matchId;
   let pinned = b.matchPinned;
-  let homeIsA = b.homeIsA;
   let current = matchId ? await matchWithFormat(tx, matchId) : null;
 
   // A finished (confirmed) or moved match lets go of the court.
@@ -192,7 +192,6 @@ export async function refreshCourt(tx: Tx, tournamentId: number, courtId: number
   if (!current) {
     const pick = await autoPick(tx, courtId, []);
     current = pick ? { ...pick, tournamentId } : null;
-    homeIsA = true;
   }
   // Points that arrived while no match was attached belong to the match now attached.
   if (current) await tx.update(courtScoreEvents).set({ matchId: current.id }).where(and(eq(courtScoreEvents.courtId, courtId), isNull(courtScoreEvents.matchId)));
@@ -213,7 +212,6 @@ export async function refreshCourt(tx: Tx, tournamentId: number, courtId: number
     }
     current = { ...next, tournamentId };
     pinned = false;
-    homeIsA = true;
   }
   if (!current) derived = null;
   else if (!derived) derived = (await deriveMatch(tx, courtId, current)).derived;
@@ -239,7 +237,7 @@ export async function refreshCourt(tx: Tx, tournamentId: number, courtId: number
   const state: BoardState = shown
     ? { left: shown.cur.home, right: shown.cur.away, set: derived!.setNo, sets: shown.done.map((s) => ({ left: s.home, right: s.away })) }
     : { left: b.raw?.home ?? 0, right: b.raw?.away ?? 0 };
-  await tx.update(courtBoards).set({ matchId: current?.id ?? null, matchPinned: pinned, homeIsA, derived, state }).where(eq(courtBoards.courtId, courtId));
+  await tx.update(courtBoards).set({ matchId: current?.id ?? null, matchPinned: pinned, derived, state }).where(eq(courtBoards.courtId, courtId));
   await syncCourtAlerts(tx, tournamentId, courtId);
   return statusChanged;
 }
@@ -324,53 +322,7 @@ export async function syncCourtAlerts(tx: Tx, tournamentId: number, courtId: num
     );
 }
 
-export interface AlertView {
-  id: number | null;
-  kind: string;
-  courtId: number | null;
-  matchId: number | null;
-  message: string;
-  createdAt: string;
-}
-
-/** How long a court with a live match can be silent before it's flagged. */
-export const SILENT_MS = 60_000;
-
-/**
- * Open, undismissed alerts, newest first, plus "court went quiet" ones worked out now (a court
- * scoring a match that hasn't been heard from for a minute).
- */
-export async function listAlerts(tx: Tx, tournamentId: number, now = new Date()): Promise<AlertView[]> {
-  const rows = await tx
-    .select()
-    .from(courtAlerts)
-    .where(and(eq(courtAlerts.tournamentId, tournamentId), isNull(courtAlerts.resolvedAt), isNull(courtAlerts.dismissedAt)))
-    .orderBy(sql`${courtAlerts.createdAt} desc`);
-  const out: AlertView[] = rows.map((r) => ({ id: r.id, kind: r.kind, courtId: r.courtId, matchId: r.matchId, message: r.message, createdAt: r.createdAt.toISOString() }));
-  const quiet = await tx
-    .select({ courtId: courtBoards.courtId, at: courtBoards.receivedAt, name: courts.name, number: matches.number, matchId: matches.id })
-    .from(courtBoards)
-    .innerJoin(courts, eq(courts.id, courtBoards.courtId))
-    .innerJoin(matches, eq(matches.id, courtBoards.matchId))
-    .where(and(eq(courtBoards.tournamentId, tournamentId), eq(matches.status, "live"), lt(courtBoards.receivedAt, new Date(now.getTime() - SILENT_MS))));
-  for (const q of quiet)
-    out.push({
-      id: null,
-      kind: "silent",
-      courtId: q.courtId,
-      matchId: q.matchId,
-      message: `${q.name}: no scoreboard data for ${Math.round((now.getTime() - q.at.getTime()) / 60_000) || 1} min while M${q.number} is live. Check the court unit and the hub.`,
-      createdAt: q.at.toISOString(),
-    });
-  return out;
-}
-
-export async function dismissAlert(tx: Tx, tournamentId: number, id: number) {
-  await tx
-    .update(courtAlerts)
-    .set({ dismissedAt: new Date() })
-    .where(and(eq(courtAlerts.id, id), eq(courtAlerts.tournamentId, tournamentId)));
-}
+export { listNotifications as listAlerts, type AlertView } from "./notifications";
 
 // ---------- director overrides ----------
 
@@ -394,17 +346,16 @@ export async function setCourtMatch(tx: Tx, tournamentId: number, courtId: numbe
         await saveScore(tx, tournamentId, { matchId: old.id, sets: [], status: "scheduled", expectedVersion: old.version, actor: HUB_ACTOR, reason: "Scoreboard moved to another match" });
     }
   }
-  await tx.update(courtBoards).set({ matchId, matchPinned: matchId !== null, homeIsA: true }).where(eq(courtBoards.courtId, courtId));
+  await tx.update(courtBoards).set({ matchId, matchPinned: matchId !== null }).where(eq(courtBoards.courtId, courtId));
   await refreshCourt(tx, tournamentId, courtId);
 }
 
-/** HOME on the console is the other team. */
-export async function swapSides(tx: Tx, tournamentId: number, courtId: number) {
-  await boardFor(tx, tournamentId, courtId);
-  await tx
-    .update(courtBoards)
-    .set({ homeIsA: sql`not ${courtBoards.homeIsA}` })
-    .where(and(eq(courtBoards.courtId, courtId), eq(courtBoards.tournamentId, tournamentId)));
+/** Which team was HOME on the scoreboard in one set of a match (true = team A). Later sets without their own setting follow it. */
+export async function setMatchSide(tx: Tx, tournamentId: number, matchId: number, setIndex: number, homeIsTeamA: boolean) {
+  const m = await matchWithFormat(tx, matchId);
+  if (!m || m.tournamentId !== tournamentId) throw new Error("Match not found.");
+  if (setIndex < 0 || setIndex > 9) throw new Error("No such set.");
+  await tx.update(matches).set({ homeSides: withSide(m.homeSides, setIndex, homeIsTeamA) }).where(eq(matches.id, matchId));
 }
 
 /** Save the director's confirmed result (final), then let the court move on. */
@@ -419,6 +370,7 @@ export async function confirmResult(tx: Tx, tournamentId: number, input: { match
 
 /** Courts with a hub number, for the hub page and the confirm prompts. */
 export async function hubView(tx: Tx, tournamentId: number) {
+  await fillHubCourts(tx, tournamentId);
   const cs = await tx.select().from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
   const boards = await tx.select().from(courtBoards).where(eq(courtBoards.tournamentId, tournamentId));
   const out = [];
@@ -437,14 +389,13 @@ export async function hubView(tx: Tx, tournamentId: number) {
       board: b && {
         matchId: b.matchId,
         pinned: b.matchPinned,
-        homeIsA: b.homeIsA,
         heardAt: b.receivedAt.toISOString(),
         raw: b.raw,
         rssi: b.rssi,
         hops: b.hops,
         derived: b.derived,
       },
-      matches: ms.map((m) => ({ id: m.id, number: m.number, label: m.label, status: m.status, teamAId: m.teamAId, teamBId: m.teamBId, version: m.version, sets: m.sets, format: m.format })),
+      matches: ms.map((m) => ({ id: m.id, number: m.number, label: m.label, status: m.status, teamAId: m.teamAId, teamBId: m.teamBId, version: m.version, sets: m.sets, format: m.format, sides: m.homeSides })),
       waiting,
     });
   }
@@ -453,13 +404,38 @@ export async function hubView(tx: Tx, tournamentId: number) {
 
 /** Courts whose hub number is set, by hub number (unused numbers mean nothing is mapped). */
 export async function setHubCourt(tx: Tx, tournamentId: number, courtId: number, hubCourt: number | null) {
-  if (hubCourt !== null) {
+  if (hubCourt !== null && hubCourt > 0) {
     const [taken] = await tx
       .select({ name: courts.name })
       .from(courts)
       .where(and(eq(courts.tournamentId, tournamentId), eq(courts.hubCourt, hubCourt), ne(courts.id, courtId)));
     if (taken) throw new Error(`${taken.name} already uses hub court ${hubCourt}.`);
   }
-  await tx.update(courts).set({ hubCourt }).where(and(eq(courts.id, courtId), eq(courts.tournamentId, tournamentId)));
-  if (hubCourt !== null) await resolveKeys(tx, tournamentId, [`unmapped:h${hubCourt}`]);
+  // Cleared = 0 ("not on the hub"), so the default isn't filled back in.
+  await tx.update(courts).set({ hubCourt: hubCourt ?? 0 }).where(and(eq(courts.id, courtId), eq(courts.tournamentId, tournamentId)));
+  if (hubCourt) await resolveKeys(tx, tournamentId, [`unmapped:h${hubCourt}`]);
+}
+
+/** The court number a court defaults to on the hub: the number in its name ("Court 3" → 3), else its position. */
+export function defaultHubCourt(name: string, position: number): number {
+  const m = name.match(/(\d{1,2})(?!.*\d)/);
+  const n = m ? Number(m[1]) : position + 1;
+  return n >= 1 && n <= 99 ? n : position + 1;
+}
+
+/**
+ * Give every court that has never had a Hub court # its default (see defaultHubCourt), skipping
+ * numbers already taken. 0 means the director cleared it ("not on the hub") and is left alone.
+ */
+export async function fillHubCourts(tx: Tx, tournamentId: number) {
+  const cs = await tx.select({ id: courts.id, name: courts.name, sortOrder: courts.sortOrder, hub: courts.hubCourt }).from(courts).where(eq(courts.tournamentId, tournamentId)).orderBy(asc(courts.sortOrder), asc(courts.id));
+  if (!cs.some((c) => c.hub === null)) return;
+  const taken = new Set(cs.map((c) => c.hub).filter((h): h is number => h !== null && h > 0));
+  for (const [i, c] of cs.entries()) {
+    if (c.hub !== null) continue;
+    let n = defaultHubCourt(c.name, i);
+    if (taken.has(n)) n = Array.from({ length: 99 }, (_, k) => k + 1).find((k) => !taken.has(k))!;
+    taken.add(n);
+    await tx.update(courts).set({ hubCourt: n }).where(eq(courts.id, c.id));
+  }
 }

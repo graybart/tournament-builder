@@ -128,3 +128,23 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* Unsaved-changes tag on a changed admin field (set by DirtyForm). */
+[data-dirty="true"] > [data-slot="field-label"]::after,
+[data-dirty="true"] [data-slot="field-label"]:first-of-type::after,
+[data-dirty="true"][data-dirty-scope]::before {
+  content: "Unsaved";
+  margin-left: 0.5rem;
+  border-radius: 9999px;
+  background: var(--warning);
+  color: var(--warning-foreground);
+  padding: 0.05rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+[data-dirty="true"][data-dirty-scope]::before {
+  display: inline-block;
+  margin: 0 0 0.25rem;
+}

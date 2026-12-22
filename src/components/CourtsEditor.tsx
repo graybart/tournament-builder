@@ -7,6 +7,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Section } from "@/components/admin/bits";
 import { SubmitButton } from "./SubmitButton";
+import { DirtyForm } from "@/components/admin/DirtyForm";
 
 interface Row {
   key: string;
@@ -35,7 +36,7 @@ export function CourtsEditor({
   };
 
   return (
-    <form action={action}>
+    <DirtyForm action={action}>
       <Section title="Courts" description="Court names, in order. Stream links and live scoreboards are set per court on the Advanced Features tab (turn them on below).">
         <input type="hidden" name="tid" value={tid} />
         <input type="hidden" name="courtsJson" value={JSON.stringify(rows.map(({ id, name }) => ({ id, name })))} />
@@ -74,6 +75,6 @@ export function CourtsEditor({
         <p className="text-sm text-muted-foreground">Removing a court leaves its matches without a court until you move them.</p>
         <SubmitButton className="self-start">Save courts</SubmitButton>
       </Section>
-    </form>
+    </DirtyForm>
   );
 }

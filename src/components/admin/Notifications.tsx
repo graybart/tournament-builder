@@ -10,28 +10,36 @@ import { cn } from "@/lib/utils";
 import { dismissAlertAction } from "@/app/admin/(authed)/t/[tid]/advanced/hub/actions";
 
 export interface AlertItem {
-  id: number | null;
+  key: string;
   kind: string;
   courtId: number | null;
   matchId: number | null;
   message: string;
   createdAt: string;
+  href: string;
+  tone: "problem" | "todo";
 }
 
-/** Problems worth a pop-up when they appear (the confirm prompt is quieter). */
-const LOUD = new Set(["not_reset", "midset_reset", "set_number", "sets_won", "after_match", "unconfirmed", "unmapped", "silent"]);
+const LINK_TEXT: Record<string, string> = {
+  confirm: "Confirm result",
+  unconfirmed: "Confirm result",
+  swiss_ready: "Draw round",
+  swiss_draft: "Publish draw",
+  overdue: "Report score",
+  idle: "Open Scores",
+};
+
 
 /**
- * The admin notification bell: scoreboard problems on any court (points reset without SET +1, a
- * match that started before the last one was confirmed, a court gone quiet…). Polls every 5 s and
- * pops a toast for each new problem, with a link to fix it on the Hub page.
+ * The admin notification bell: anything in the tournament that needs the director. Scoreboard
+ * problems, Swiss rounds to draw, overdue matches, idle courts… Polls every 5 s and pops a toast
+ * for each new one, with a link to deal with it.
  */
-export function CourtAlerts({ tid }: { tid: number }) {
+export function AdminNotifications({ tid }: { tid: number }) {
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const seen = useRef<Set<string> | null>(null);
   const [, start] = useTransition();
-  const hub = `/admin/t/${tid}/advanced/hub`;
-  const keyOf = (a: AlertItem) => `${a.id ?? a.kind}:${a.courtId}:${a.matchId}:${a.createdAt}`;
+  const keyOf = (a: AlertItem) => a.key;
 
   useEffect(() => {
     let stop = false;
@@ -46,8 +54,8 @@ export function CourtAlerts({ tid }: { tid: number }) {
             // Toast what's new since the last poll (not everything on first load).
             if (seen.current)
               for (const a of next)
-                if (!seen.current.has(keyOf(a)) && LOUD.has(a.kind))
-                  toast.warning(a.message, { duration: 15_000, action: { label: "Fix", onClick: () => (window.location.href = `${hub}#court-${a.courtId ?? ""}`) } });
+                if (!seen.current.has(keyOf(a)))
+                  (a.tone === "problem" ? toast.warning : toast.info)(a.message, { duration: 15_000, action: { label: LINK_TEXT[a.kind] ?? "Fix", onClick: () => (window.location.href = a.href) } });
             seen.current = new Set(next.map(keyOf));
             setAlerts(next);
           }
@@ -63,11 +71,11 @@ export function CourtAlerts({ tid }: { tid: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tid]);
 
-  const problems = alerts.filter((a) => a.kind !== "confirm").length;
+  const problems = alerts.filter((a) => a.tone === "problem").length;
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`Scoreboard notifications: ${alerts.length}`} className={cn("relative", problems > 0 && "border-warning text-warning-foreground")}>
+        <Button variant="outline" size="sm" aria-label={`Notifications: ${alerts.length}`} className={cn("relative text-foreground", problems > 0 && "border-warning")}>
           {alerts.length ? <BellRing /> : <Bell />}
           {alerts.length > 0 && (
             <span className={cn("rounded-full px-1.5 text-xs font-bold tabular-nums", problems ? "bg-warning text-warning-foreground" : "bg-live text-live-foreground")}>{alerts.length}</span>
@@ -76,10 +84,7 @@ export function CourtAlerts({ tid }: { tid: number }) {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(26rem,calc(100vw-2rem))] p-0">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="text-sm font-bold">Scoreboard notifications</span>
-          <Link href={hub} className="text-sm font-semibold text-link underline-offset-2 hover:underline">
-            Open Hub
-          </Link>
+          <span className="text-sm font-bold">Notifications</span>
         </div>
         {alerts.length === 0 ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">Nothing needs attention.</p>
@@ -87,24 +92,24 @@ export function CourtAlerts({ tid }: { tid: number }) {
           <ul className="max-h-96 divide-y overflow-y-auto">
             {alerts.map((a) => (
               <li key={keyOf(a)} className="flex items-start gap-2 px-3 py-2.5 text-sm">
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", a.kind === "confirm" ? "bg-live" : "bg-warning")} aria-hidden />
+                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", a.tone === "todo" ? "bg-live" : "bg-warning")} aria-hidden />
                 <span className="min-w-0 flex-1">
                   {a.message}
                   <span className="mt-0.5 flex gap-3 text-xs text-muted-foreground">
                     {new Date(a.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-                    <Link href={`${hub}#court-${a.courtId ?? ""}`} className="font-semibold text-link underline-offset-2 hover:underline">
-                      {a.kind === "confirm" || a.kind === "unconfirmed" ? "Confirm result" : "Fix"}
+                    <Link href={a.href} className="font-semibold text-link underline-offset-2 hover:underline">
+                      {LINK_TEXT[a.kind] ?? "Fix"}
                     </Link>
                   </span>
                 </span>
-                {a.id !== null && (
+                {(
                   <Button
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Dismiss"
                     onClick={() =>
                       start(async () => {
-                        const r = await dismissAlertAction(tid, a.id!);
+                        const r = await dismissAlertAction(tid, a.key);
                         if (r.ok) setAlerts((xs) => xs.filter((x) => x !== a));
                         else toast.error(r.message);
                       })

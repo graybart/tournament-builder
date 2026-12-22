@@ -1,52 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarDays, ChevronRight, Info, Lock, MapPin, MonitorPlay } from "lucide-react";
+import { CalendarDays, MapPin, MonitorPlay } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useLive } from "./LiveProvider";
-import { Empty, SectionLabel, base, hrefs, timeText } from "./bits";
-
-export function MoreView() {
-  const { view, snap } = useLive();
-  const streams = snap.courts.filter((c) => c.stream).length + snap.matches.filter((m) => m.stream).length;
-  const items = [
-    { href: `${base(view)}/about`, label: "About Event", sub: snap.tournament.venue || "Dates, location and info", icon: Info },
-    ...(streams ? [{ href: `${base(view)}/streams`, label: "Online Streaming", sub: "Watch courts live", icon: MonitorPlay }] : []),
-  ];
-  return (
-    <div className="flex flex-col gap-3">
-      <h1 className="text-xl font-bold tracking-tight">More</h1>
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs">
-        {items.map((it) => (
-          <li key={it.href}>
-            <Link prefetch={false} href={it.href} className="flex min-h-16 items-center gap-3 px-4 transition-colors hover:bg-accent">
-              <span className="flex size-10 items-center justify-center rounded-lg bg-muted">
-                <it.icon className="size-5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-bold">{it.label}</span>
-                <span className="block truncate text-sm text-muted-foreground">{it.sub}</span>
-              </span>
-              <ChevronRight className="size-5 text-muted-foreground" />
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <Button asChild variant="ghost" size="sm" className="self-start text-muted-foreground">
-        <Link href="/admin" prefetch={false}>
-          <Lock /> Organizer sign in
-        </Link>
-      </Button>
-    </div>
-  );
-}
+import { Empty, SectionLabel, hrefs, timeText } from "./bits";
 
 const fmtDate = (d: string) =>
   new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 
 /** Turn plain text into paragraphs, with bare URLs as links. */
-function RichText({ text }: { text: string }) {
+export function RichText({ text }: { text: string }) {
   const paras = text.split(/\n{2,}/).filter((p) => p.trim());
   return (
     <div className="flex flex-col gap-3 leading-relaxed">

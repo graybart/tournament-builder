@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Ellipsis, Layers, LayoutGrid, Star, Users } from "lucide-react";
+import { House, Layers, LayoutGrid, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLive } from "./LiveProvider";
 import { LiveStatus, StaleBanner } from "./StaleBanner";
@@ -22,7 +22,7 @@ export function PublicHeader() {
             {t.name.slice(0, 1)}
           </span>
         )}
-        <Link prefetch={false} href={`/${t.slug}/about`} className="min-w-0 flex-1 truncate text-base leading-tight font-bold">
+        <Link prefetch={false} href={`/${t.slug}`} className="min-w-0 flex-1 truncate text-base leading-tight font-bold">
           {t.name}
         </Link>
         <LiveStatus />
@@ -32,15 +32,15 @@ export function PublicHeader() {
   );
 }
 
-/** Bottom tab bar, like Otto: Favorites / Teams / Divisions / Grid / More. */
+/** Bottom tab bar: Home / Teams / Schedule (or Divisions) / Grid. */
 export function TabBar() {
   const path = usePathname();
   const { snap } = useLive();
   const b = `/${snap.tournament.slug}`;
   const single = snap.divisions.length === 1 || !snap.tournament.multiDivision;
   const tabs = [
-    { href: `${b}/favorites`, label: "Favorites", icon: Star, match: ["/favorites"] },
-    { href: `${b}/teams`, label: "Teams", icon: Users, match: ["/teams"], home: true },
+    { href: b, label: "Home", icon: House, match: ["/about", "/streams"], home: true },
+    { href: `${b}/teams`, label: "Teams", icon: Users, match: ["/teams"] },
     {
       href: single && snap.divisions[0] ? `${b}/divisions/${snap.divisions[0].id}` : `${b}/divisions`,
       label: single ? "Schedule" : "Divisions",
@@ -48,7 +48,6 @@ export function TabBar() {
       match: ["/divisions", "/pools", "/brackets"],
     },
     { href: `${b}/grid`, label: "Grid", icon: LayoutGrid, match: ["/grid", "/courts"] },
-    { href: `${b}/more`, label: "More", icon: Ellipsis, match: ["/more", "/about", "/streams"] },
   ];
   const rest = path.slice(b.length);
   return (
@@ -69,7 +68,7 @@ export function TabBar() {
                 )}
               >
                 <span className={cn("flex h-7 w-14 items-center justify-center rounded-full transition-colors", active && "bg-gold-soft")}>
-                  <Icon className="size-5" fill={t.label === "Favorites" && active ? "currentColor" : "none"} />
+                  <Icon className="size-5" />
                 </span>
                 {t.label}
               </Link>

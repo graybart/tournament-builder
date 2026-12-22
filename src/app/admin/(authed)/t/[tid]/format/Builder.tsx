@@ -1,5 +1,6 @@
 "use client";
 
+import { useLeaveGuard } from "@/components/admin/DirtyForm";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -203,12 +204,8 @@ export function Builder({ tid, divisionId, initial, built, hasStages, locked, lo
   const json = JSON.stringify(plan);
   const dirty = json !== saved;
   const isBuilt = !!built && JSON.stringify(built) === json;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  // Ask before leaving (links, reload, closing the tab) with unsaved edits.
+  useLeaveGuard(dirty);
 
   const teamName = (id: number) => ctx.teams.find((t) => t.id === id)?.name ?? "Team";
   const issues = useMemo(() => checkPlan(plan, { seeds: ctx.seeds, teams: ctx.teams }), [plan, ctx.seeds, ctx.teams]);
@@ -290,7 +287,7 @@ export function Builder({ tid, divisionId, initial, built, hasStages, locked, lo
               setPlan(p);
             }}
           />
-          <Button type="button" variant="outline" size="sm" onClick={save} disabled={pending || !dirty}>
+          <Button type="button" variant={dirty ? "default" : "secondary"} size="sm" onClick={save} disabled={pending || !dirty}>
             {pending ? <Loader2 className="animate-spin" /> : <Save />} Save draft
           </Button>
           <Button type="button" size="sm" onClick={() => setConfirmBuild(true)} disabled={pending || locked || errors.length > 0 || !plan.blocks.length || isBuilt}>

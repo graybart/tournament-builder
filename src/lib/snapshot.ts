@@ -101,6 +101,8 @@ export interface Snapshot {
     multiDivision: boolean;
     about: string;
     logoUrl: string;
+    /** Home page blocks, in order (see lib/homeBlocks). Older snapshots may not have it. */
+    home?: import("./homeBlocks").HomeBlock[];
   };
   divisions: { id: number; name: string; code: string; courtIds: number[] }[];
   /** `score`: another app's live score page for the court (live scoreboards on). */

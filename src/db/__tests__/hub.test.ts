@@ -16,8 +16,9 @@ import { createDivision } from "../divisions";
 import { generatePoolSchedule } from "../schedule";
 import { orderBySeed, poolSizes, snakeDistribute } from "@/engine/pools";
 import { DEFAULT_SETTINGS } from "@/engine/types";
-import { confirmResult, hubView, ingestHub, listAlerts, setCourtMatch, setHubCourt, swapSides } from "../hub";
+import { confirmResult, defaultHubCourt, fillHubCourts, hubView, ingestHub, listAlerts, setCourtMatch, setHubCourt, setMatchSide } from "../hub";
 import type { PostedMsg } from "@/lib/hub/protocol";
+import { dismissNotification, listNotifications } from "../notifications";
 
 const url = process.env.TEST_DATABASE_URL;
 const { courts, matches, poolTeams, teams, tournaments, stages, courtBoards, courtScoreEvents } = schema;
@@ -186,10 +187,44 @@ describe.skipIf(!url)("scoreboard hub", () => {
       expect((await tx.select().from(matches).where(eq(matches.id, m1!.id)))[0]!.status).toBe("scheduled");
       expect((await tx.select().from(matches).where(eq(matches.id, m2!.id)))[0]!.status).toBe("live");
       expect((await tx.select().from(courtScoreEvents).where(eq(courtScoreEvents.matchId, m2!.id))).length).toBe(8);
-      await swapSides(tx, t.id, court.id);
+      // Teams changed ends for set 2: HOME is team B from then on; set 1 keeps HOME = A.
+      await setMatchSide(tx, t.id, m2!.id, 1, false);
+      const [after] = await tx.select().from(matches).where(eq(matches.id, m2!.id));
+      expect(after!.homeSides).toEqual([true, false]);
       const [b] = await tx.select().from(courtBoards).where(eq(courtBoards.courtId, court.id));
       expect(b!.matchPinned).toBe(true);
-      expect(b!.homeIsA).toBe(false);
+    });
+  });
+
+  it("defaults each court's hub number to its own number, and keeps a cleared one cleared", async () => {
+    expect(defaultHubCourt("Court 4", 0)).toBe(4);
+    expect(defaultHubCourt("Center", 2)).toBe(3);
+    await inTx(async (tx) => {
+      const { t, courts: cs } = await setup(tx, [{ name: "Open", code: "O", teams: 4, pools: 1 }], 3);
+      await tx.update(courts).set({ hubCourt: null }).where(eq(courts.tournamentId, t.id));
+      await setHubCourt(tx, t.id, cs[1]!.id, null);
+      await fillHubCourts(tx, t.id);
+      const rows = await tx.select().from(courts).where(eq(courts.tournamentId, t.id)).orderBy(asc(courts.sortOrder));
+      expect(rows.map((r) => r.hubCourt)).toEqual([1, 0, 3]);
+    });
+  });
+
+  it("notifies about overdue matches and idle courts, and remembers dismissals", async () => {
+    await inTx(async (tx) => {
+      const { t, onCourt } = await build(tx);
+      const [m1, m2] = onCourt;
+      const now = new Date();
+      await tx.update(matches).set({ status: "live", actualStart: new Date(now.getTime() - 75 * 60_000) }).where(eq(matches.id, m1!.id));
+      let n = await listNotifications(tx, t.id, now);
+      expect(n.map((x) => x.kind)).toEqual(["overdue"]);
+      expect(n[0]!.message).toContain(`M${m1!.number}`);
+      // It finished 15 minutes ago and the next match still hasn't started.
+      await tx.update(matches).set({ status: "final", sets: [{ a: 25, b: 20 }, { a: 25, b: 21 }], finalizedAt: new Date(now.getTime() - 15 * 60_000) }).where(eq(matches.id, m1!.id));
+      n = await listNotifications(tx, t.id, now);
+      expect(n.map((x) => x.kind)).toEqual(["idle"]);
+      expect(n[0]!.message).toContain(`M${m2!.number}`);
+      await dismissNotification(tx, t.id, n[0]!.key);
+      expect(await listNotifications(tx, t.id, now)).toEqual([]);
     });
   });
 

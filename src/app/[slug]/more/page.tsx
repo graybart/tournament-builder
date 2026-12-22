@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { MoreView } from "@/components/public/MoreView";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "More" };
-
-export default function Page() {
-  return <MoreView />;
+/** Moved to the home page. */
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+  redirect(`/${(await params).slug}`);
 }

@@ -19,6 +19,7 @@ import {
   updateMatchDetails,
 } from "@/db/schedule";
 import { requireAdmin } from "@/lib/session";
+import { LOCKED_MESSAGE, isLocked } from "@/lib/lock";
 import { divisionFromForm } from "@/lib/division";
 import { intOr, str, withFlash } from "@/lib/util";
 import { zonedToUtc } from "@/lib/time";
@@ -34,6 +35,8 @@ async function tournamentOr404(tid: number) {
 /** Run a schedule mutation in a transaction, bump the revision, and turn ScheduleErrors into messages. */
 async function run(tid: number, fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<string | void>): Promise<ActionResult> {
   await requireAdmin();
+  // Every schedule change goes through here; the event-day lock stops them all.
+  if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   try {
     await tournamentOr404(tid);
     const message = await db.transaction(async (tx) => {

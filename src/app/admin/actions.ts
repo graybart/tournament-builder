@@ -188,6 +188,7 @@ export async function deleteTournament(formData: FormData) {
   const id = intOr(formData.get("id"), 0);
   const typed = str(formData.get("confirmName"));
   const [t] = await db.select().from(tournaments).where(eq(tournaments.id, id));
+  if (t?.settings.locked) redirect(withFlash(`/admin/t/${id}`, "This tournament is locked for event day. Unlock it in Settings → Event-day lock before deleting it.", "error"));
   if (!t) redirect("/admin");
   if (typed !== t.name) {
     redirect(withFlash(`/admin/t/${id}`, "Type the tournament name exactly to delete it.", "error"));

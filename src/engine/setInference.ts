@@ -186,7 +186,25 @@ export function inferSets(scores: ConsoleScore[], format: MatchFormat): Derived 
   return { sets, current, setNo, over, winner, nextMatchFrom, issues, raw: last };
 }
 
-/** Sets as team A/B scores. `homeIsA`: HOME is team A; `flip`: per-set exceptions (scorer swapped HOME/GUEST). */
-export function toTeamSets(sets: HomeAway[], homeIsA: boolean, flip: boolean[] = []): { a: number; b: number }[] {
-  return sets.map((s, i) => ((flip[i] ? !homeIsA : homeIsA) ? { a: s.home, b: s.away } : { a: s.away, b: s.home }));
+/**
+ * Is HOME team A in set `i` (0-based)? `sides` holds per-set answers; a set without one keeps the
+ * previous set's sides, and set 1 defaults to HOME = team A.
+ */
+export function homeIsA(sides: readonly boolean[], i: number): boolean {
+  for (let k = Math.min(i, sides.length - 1); k >= 0; k--) if (typeof sides[k] === "boolean") return sides[k]!;
+  return true;
+}
+
+/** Sides with set `i` changed; earlier sets are written out so they keep their current sides. */
+export function withSide(sides: readonly boolean[], i: number, value: boolean): boolean[] {
+  const out = Array.from({ length: i }, (_, k) => homeIsA(sides, k));
+  out[i] = value;
+  // Later sets that were set explicitly stay as they were.
+  for (let k = i + 1; k < sides.length; k++) out[k] = sides[k]!;
+  return out;
+}
+
+/** Sets as team A/B scores, using each set's sides. */
+export function toTeamSets(sets: HomeAway[], sides: readonly boolean[] = []): { a: number; b: number }[] {
+  return sets.map((s, i) => (homeIsA(sides, i) ? { a: s.home, b: s.away } : { a: s.away, b: s.home }));
 }

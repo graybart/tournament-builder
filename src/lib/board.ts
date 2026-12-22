@@ -23,10 +23,22 @@ export interface BoardState {
 /** A court that hasn't been heard from for this long shows as not live (heartbeats come every ~2 s). */
 export const BOARD_FRESH_MS = 15_000;
 
-/** A board's sets and current points as the match's team A/B (HOME is team A unless swapped). */
-export function boardForTeams(state: BoardState, homeIsA: boolean): BoardState {
-  if (homeIsA) return state;
-  return { ...state, left: state.right, right: state.left, sets: state.sets?.map((x) => ({ left: x.right, right: x.left })), leftName: state.rightName, rightName: state.leftName };
+/** A board's sets and current points as the match's team A/B, using each set's sides (see engine/setInference homeIsA). */
+export function boardForTeams(state: BoardState, sides: readonly boolean[]): BoardState {
+  const aHome = (i: number) => {
+    for (let k = Math.min(i, sides.length - 1); k >= 0; k--) if (typeof sides[k] === "boolean") return sides[k]!;
+    return true;
+  };
+  const cur = Math.max(0, (state.set ?? (state.sets?.length ?? 0) + 1) - 1);
+  const flipCur = !aHome(cur);
+  return {
+    ...state,
+    left: flipCur ? state.right : state.left,
+    right: flipCur ? state.left : state.right,
+    sets: state.sets?.map((x, i) => (aHome(i) ? x : { left: x.right, right: x.left })),
+    leftName: flipCur ? state.rightName : state.leftName,
+    rightName: flipCur ? state.leftName : state.rightName,
+  };
 }
 
 /** "Set 2 · 18–15" for display. */

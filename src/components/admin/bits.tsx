@@ -40,9 +40,9 @@ export function Section({
 /** A switch with a label and optional description, submitted as "on" when checked. */
 export function SwitchRow({ id, name, label, description, defaultChecked }: { id: string; name: string; label: React.ReactNode; description?: React.ReactNode; defaultChecked?: boolean }) {
   return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
+    <div data-slot="field" className="flex items-start justify-between gap-4 rounded-lg border p-3 data-[dirty=true]:border-warning">
       <Label htmlFor={id} className="flex flex-col items-start gap-1 leading-snug">
-        {label}
+        <span data-slot="field-label">{label}</span>
         {description && <span className="text-sm font-normal text-muted-foreground">{description}</span>}
       </Label>
       <Switch id={id} name={name} defaultChecked={defaultChecked} />

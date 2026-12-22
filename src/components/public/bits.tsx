@@ -1,7 +1,8 @@
 "use client";
 
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, EllipsisVertical, ExternalLink, LayoutList, MapPin, MonitorPlay, Radio, Volleyball } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardList, EllipsisVertical, ExternalLink, LayoutList, MapPin, MonitorPlay, Radio, Volleyball } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { TeamRecord, View } from "@/lib/publicView";
 import { formatDayTime, formatTime } from "@/lib/time";
@@ -306,16 +307,83 @@ export function Empty({ children, icon }: { children: React.ReactNode; icon?: Re
 }
 
 /** A card with a heading. */
-export function Panel({ title, right, children, id, className }: { title: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; id?: string; className?: string }) {
+/** Panels on a page that can all be opened or closed at once (see CollapseAll). */
+interface CollapseState {
+  closed: Set<string>;
+  toggle: (id: string) => void;
+  setAll: (open: boolean) => void;
+  register: (id: string) => () => void;
+  count: number;
+}
+const CollapseContext = createContext<CollapseState | null>(null);
+
+export function CollapseGroup({ children }: { children: React.ReactNode }) {
+  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const [count, setCount] = useState(0);
+  const ids = useRef(new Set<string>());
+  // Stable: panels register once on mount (a changing function would re-register them forever).
+  const register = useCallback((id: string) => {
+    ids.current.add(id);
+    setCount(ids.current.size);
+    return () => {
+      ids.current.delete(id);
+      setCount(ids.current.size);
+    };
+  }, []);
+  const toggle = useCallback(
+    (id: string) =>
+      setClosed((c) => {
+        const n = new Set(c);
+        if (n.has(id)) n.delete(id);
+        else n.add(id);
+        return n;
+      }),
+    [],
+  );
+  const setAll = useCallback((open: boolean) => setClosed(open ? new Set() : new Set(ids.current)), []);
+  const value = useMemo<CollapseState>(() => ({ closed, count, toggle, setAll, register }), [closed, count, toggle, setAll, register]);
+  return <CollapseContext.Provider value={value}>{children}</CollapseContext.Provider>;
+}
+
+/** "Expand all" / "Collapse all" for the panels in the surrounding CollapseGroup. */
+export function CollapseAll({ className }: { className?: string }) {
+  const g = useContext(CollapseContext);
+  if (!g || g.count < 2) return null;
   return (
-    <Card aria-labelledby={id} className={cn("gap-3", className)} role="region">
-      <CardHeader className="border-b">
+    <span className={cn("flex gap-1", className)}>
+      <Button type="button" variant="ghost" size="sm" onClick={() => g.setAll(true)} disabled={g.closed.size === 0}>
+        <ChevronsUpDown /> Expand all
+      </Button>
+      <Button type="button" variant="ghost" size="sm" onClick={() => g.setAll(false)} disabled={g.closed.size >= g.count}>
+        <ChevronsDownUp /> Collapse all
+      </Button>
+    </span>
+  );
+}
+
+/** A titled card. Inside a CollapseGroup (and given an id) its title opens and closes it. */
+export function Panel({ title, right, children, id, className }: { title: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; id?: string; className?: string }) {
+  const g = useContext(CollapseContext);
+  const register = g?.register;
+  useEffect(() => (register && id ? register(id) : undefined), [register, id]);
+  const collapsible = !!g && !!id;
+  const open = !collapsible || !g!.closed.has(id!);
+  return (
+    <Card aria-labelledby={id} className={cn(open ? "gap-3" : "gap-0", className)} role="region">
+      <CardHeader className={cn(open && "border-b")}>
         <CardTitle id={id} className="text-base">
-          {title}
+          {collapsible ? (
+            <button type="button" className="group flex w-full items-center gap-1.5 text-left" aria-expanded={open} onClick={() => g!.toggle(id!)}>
+              <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", !open && "-rotate-90")} aria-hidden />
+              {title}
+            </button>
+          ) : (
+            title
+          )}
         </CardTitle>
         {right && <CardAction>{right}</CardAction>}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      {open && <CardContent>{children}</CardContent>}
     </Card>
   );
 }

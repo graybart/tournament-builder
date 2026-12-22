@@ -2,12 +2,14 @@ import { notFound } from "next/navigation";
 import { getTournamentSetup } from "@/db/queries";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
+import { DirtyForm } from "@/components/admin/DirtyForm";
 import { TiebreakerEditor } from "@/components/TiebreakerEditor";
 import { deleteTournament } from "../../../actions";
-import { addDivision, removeDivision, updateAdvancedFeatures, updateCourts, updateDivision, updatePublicSite, updateTournament } from "./actions";
+import { addDivision, removeDivision, updateAdvancedFeatures, updateHomePage, updateLock, updateCourts, updateDivision, updatePublicSite, updateTournament } from "./actions";
 import { getSiteSettings } from "@/db/site";
 import { db } from "@/db/client";
 import { CourtsEditor } from "@/components/CourtsEditor";
+import { HomePageEditor } from "@/components/admin/HomePageEditor";
 import { divisionCode, getDivisionContext } from "@/lib/division";
 import type { PoolStageConfig } from "@/engine/types";
 import { CheckItem, Section, SwitchRow } from "@/components/admin/bits";
@@ -41,7 +43,26 @@ export default async function SettingsPage({
     <div className="flex flex-col gap-5">
       <Flash ok={sp.ok} error={sp.error} />
 
-      <form action={updateTournament}>
+      <DirtyForm action={updateLock} id="lock">
+        <Section
+          title="Event-day lock"
+          description="Lock the tournament on event day so nothing gets moved by accident. While it’s locked, only score reporting, Swiss draws, bracket lines and scoreboard (hub) overrides are allowed."
+        >
+          <input type="hidden" name="tid" value={t.id} />
+          <FieldGroup>
+            <SwitchRow
+              id="locked"
+              name="locked"
+              label="Lock the schedule and format"
+              description="Blocks changes to the schedule, Tournament Builder, teams, courts, divisions and event settings, and deleting the tournament."
+              defaultChecked={!!s.locked}
+            />
+            <SubmitButton className="self-start">Save lock</SubmitButton>
+          </FieldGroup>
+        </Section>
+      </DirtyForm>
+
+      <DirtyForm action={updateTournament}>
         <Section title="Event" description="Name, dates and how the tournament runs.">
           <input type="hidden" name="tid" value={t.id} />
           <FieldGroup>
@@ -85,9 +106,9 @@ export default async function SettingsPage({
             <SubmitButton className="self-start">Save event settings</SubmitButton>
           </FieldGroup>
         </Section>
-      </form>
+      </DirtyForm>
 
-      <form action={updatePublicSite} id="public-site">
+      <DirtyForm action={updatePublicSite} id="public-site">
         <Section title="Public site" description="How this tournament appears to the public, and site-wide settings.">
           <input type="hidden" name="tid" value={t.id} />
           <FieldGroup>
@@ -120,14 +141,14 @@ export default async function SettingsPage({
             <SubmitButton className="self-start">Save public site settings</SubmitButton>
           </FieldGroup>
         </Section>
-      </form>
+      </DirtyForm>
 
       {multi && (
         <Section id="divs-h" title="Divisions" description="The short code shows on badges and match labels (e.g. “18 O”). Usual courts are pre-checked when you generate that division’s schedule.">
           <ul className="flex flex-col gap-3">
             {dctx.divisions.map((d) => (
               <li key={d.id} className="rounded-lg border p-3">
-                <form action={updateDivision} className="flex flex-col gap-3">
+                <DirtyForm action={updateDivision} className="flex flex-col gap-3">
                   <input type="hidden" name="tid" value={t.id} />
                   <input type="hidden" name="id" value={d.id} />
                   <div className="grid grid-cols-[1fr_7rem] gap-2">
@@ -149,12 +170,12 @@ export default async function SettingsPage({
                     </div>
                   </FieldSet>
                   <div className="flex flex-wrap items-center gap-2">
-                    <SubmitButton variant="outline" size="sm" pendingText="Saving…">
+                    <SubmitButton size="sm" pendingText="Saving…">
                       Save {divisionCode(d)}
                     </SubmitButton>
                     <Badge variant="secondary">{teamCount(d.id)} teams</Badge>
                   </div>
-                </form>
+                </DirtyForm>
                 <form action={removeDivision} className="mt-2">
                   <input type="hidden" name="tid" value={t.id} />
                   <input type="hidden" name="id" value={d.id} />
@@ -172,7 +193,7 @@ export default async function SettingsPage({
               </li>
             ))}
           </ul>
-          <form action={addDivision} className="flex flex-col gap-3 rounded-lg border border-dashed p-3">
+          <DirtyForm action={addDivision} className="flex flex-col gap-3 rounded-lg border border-dashed p-3">
             <h3 className="font-semibold">Add a division</h3>
             <input type="hidden" name="tid" value={t.id} />
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_7rem_7rem]">
@@ -189,16 +210,18 @@ export default async function SettingsPage({
                 <Input id="nd-pools" name="poolCount" type="number" min={0} max={64} defaultValue={2} inputMode="numeric" />
               </Field>
             </div>
-            <SubmitButton variant="outline" className="self-start">
+            <SubmitButton className="self-start">
               Add division
             </SubmitButton>
-          </form>
+          </DirtyForm>
         </Section>
       )}
 
+      <HomePageEditor tid={t.id} slug={t.slug} initial={s.home} action={updateHomePage} />
+
       <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name }))} action={updateCourts} />
 
-      <form action={updateAdvancedFeatures} id="advanced">
+      <DirtyForm action={updateAdvancedFeatures} id="advanced">
         <Section
           title="Advanced features"
           description="Turn on extras for this tournament. Each one you turn on adds its settings to the Advanced Features tab, court by court."
@@ -229,7 +252,7 @@ export default async function SettingsPage({
             <SubmitButton className="self-start">Save advanced features</SubmitButton>
           </FieldGroup>
         </Section>
-      </form>
+      </DirtyForm>
 
       <form action={deleteTournament}>
         <Section title="Delete tournament" tone="danger" description="Removes every team, match and score in it. This can’t be undone.">

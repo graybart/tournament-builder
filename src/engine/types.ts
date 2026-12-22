@@ -84,6 +84,10 @@ export interface TournamentSettings {
   liveScoreboards?: boolean;
   /** Mark a match Live when its court's console reports the first point (default on). */
   autoLive?: boolean;
+  /** Event-day lock: schedule, format, teams, courts and divisions can't change (scores, Swiss draws, bracket lines and hub overrides still can). */
+  locked?: boolean;
+  /** Public home page layout (lib/homeBlocks HomeBlock[]; normalized when read). */
+  home?: unknown;
 }
 
 export const DEFAULT_SETTINGS: TournamentSettings = {

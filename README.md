@@ -224,10 +224,14 @@ Each court's Daktronics console has an ESP32 unit that sends the score over ESP-
 which plugs into the scorer's-desk laptop over USB (115200 baud). That is the only way live scores
 come in: there's no device key or public endpoint for scores.
 
-- **Setup:** give each court its **Hub court #** (the number its unit reports) on the Advanced
-  Features tab. Then open **Advanced Features → Open Hub** in Chrome or Edge on the laptop and click
-  **Connect hub**. The page reconnects by itself after a replug or reload (Web Serial). Other browsers
-  get a message instead; **Simulate hub** produces fake courts (with scorer mistakes) for testing.
+- **Setup:** each court's **Hub court #** (the number its unit reports) starts as the court's own
+  number ("Court 3" → 3, else its position) and can be changed or cleared on the Advanced Features tab.
+  Then open **Advanced Features → Open Hub** in Chrome or Edge on the laptop and click **Connect
+  hub**. The page reconnects by itself after a replug or reload (Web Serial). Other browsers get a
+  message instead.
+- **Debug:** the collapsed **Debug** section at the bottom of the Hub page holds the hub commands
+  (`info`, `stats`, `help`, and a box for any other command) and the raw log, so nothing gets sent by
+  accident.
 - **Path of a score:** the hub page reads the serial lines (`src/lib/hub/serial.ts`, `protocol.ts`).
   It posts court messages to `POST /api/admin/t/<tid>/hub`, which needs a signed-in director.
   - Score messages go immediately (batched every 0.5 s).
@@ -248,28 +252,41 @@ come in: there's no device key or public endpoint for scores.
   director can:
   - pick another match, optionally moving the recorded points with it (for a match started early
     or late)
-  - **Swap sides** (HOME/GUEST ↔ team A/B)
+  - set which team was HOME **per set**: HOME/GUEST follow the end of the court, and teams may or
+    may not change ends between sets. Press **Switch** on a set when the teams changed ends; later
+    sets follow it until switched again. Stored on the match (`matches.home_sides`), used for the
+    viewers' live score and to pre-fill Confirm result.
   - go back to automatic
 - **Auto-live:** with **Settings → Start matches from the scoreboard** on (the default), a match
   is marked Live at its first point. Results are **never** finalized automatically.
 - **Confirm result:** when a match is over on the scoreboard, the Hub page (and a banner on the
   Scores tab) offers a pre-filled, editable result. Confirming saves it like any score entry.
-- **Notifications:** the bell next to the tournament name lists court problems and pops up new
-  ones. It polls every 5 s. Problems include:
-  - a reset without SET +1, or sets-won not updated
-  - a console that wasn't reset after a set, or was reset mid-set
-  - points after the match was over
-  - a next match that started before the last one was confirmed
-  - a hub court number with no court
-  - a live match's court silent for a minute
-
-  Each links to the court on the Hub page.
+- **Notifications** (all tournaments, not just scoreboards): the bell next to the tournament name
+  lists what needs the director and pops up new items; it polls every 5 s (`src/db/notifications.ts`).
+  Each links to where to fix it and can be dismissed.
+  - Scoreboards: a reset without SET +1 or sets-won not updated; a console not reset after a set,
+    or reset mid-set; points after the match was over; a next match started before the last one
+    was confirmed; a hub court number with no court; a live match's court silent for a minute.
+  - Swiss: a round is ready to draw, or a draw is waiting to be published.
+  - Matches: a live match 10+ minutes past its expected end (report the score or check the court).
+  - Courts: a court idle 10+ minutes after its last match while the next one hasn't started.
 - **Viewers:** matches being scored show a **LIVE** score on the court, schedule and team pages
   (team A first). A court not heard from for 15 s shows as not live.
   - While any scoreboard is reporting, the scores ride along with the page's normal update poll,
     every 3 s and cached at Vercel for 2 s, so each phone makes one request, not two.
   - Rough budget: 100 phones × 1 request / 3 s × 8 h ≈ 1 million requests a day. Check your
     Vercel usage page if crowds are large.
+
+## Admin safeguards
+
+- **Unsaved changes:** on Settings (and the Advanced Features fields, Teams and the Tournament
+  Builder), a save button stays grey until something changes, then turns primary with an
+  **Unsaved changes** tag. Each changed field gets an **Unsaved** tag. Leaving the page with
+  unsaved edits (a link, reload or closing the tab) asks first (`src/components/admin/DirtyForm.tsx`).
+- **Event-day lock:** **Settings → Event-day lock** blocks changes to the schedule, Tournament
+  Builder, teams, courts, divisions and event settings, and deleting the tournament. Score
+  reporting, Swiss draws, bracket lines, scoreboard (hub) overrides, the public site, home page
+  and advanced features still work. A banner shows on every admin tab while it's on.
 
 ## Interface (shadcn/ui)
 
@@ -289,22 +306,33 @@ Tech navy and gold. It follows the phone's or computer's light/dark setting auto
 Laid out like Otto/AES, in Georgia Tech navy and gold, at `/<tournament-link-name>` (no login). A tab bar
 at the bottom of the screen:
 
-- **Favorites:** teams you starred (saved on that phone). Each opens to Schedule, Results and Future tabs.
-- **Teams** (the home page): search; clubs expand to their teams; each team card shows its division, pool and
+- **Home:** blocks the organizer arranges under **Settings → Home page** (move up/down, hide, add):
+  - **Favorites**: teams starred on that phone (an empty block explains how to add them)
+  - **Search**: teams, clubs, courts ("3", "court 3"), match numbers ("12", "M12", "PI2") and pools
+  - **Live matches**: a grid of matches in progress with their live score
+  - **Event info**: logo, dates, venue map link, and the About text (or the block's own text)
+  - **Sponsors**: logos with links, plus optional text
+  - **Streams**: court streams, when stream links are on
+  - **Custom blocks**: your own text. Text is **Markdown**; **Advanced mode** takes HTML + CSS,
+    shown in a sandboxed frame where scripts can't run.
+- **Teams:** search; clubs expand to their teams; each team card shows its division, pool and
   place, record (match W-L, sets, point %), and when it next plays and works. Tap a team for its schedule
   inline (the team's name stays pinned while you scroll), or star a whole club.
 - **Divisions** (called **Schedule** when there's only one division): rounds ("R1 Pools", "R2 Brackets");
-  a card per pool or bracket with start time, format, courts and standings; plus Teams and Standings tabs.
+  a card per pool or bracket with start time, format, courts and standings (**Show / Hide all standings**);
+  plus Teams and Standings tabs.
   Standings show every team's record and its final place once the brackets finish.
 - **Pool page:** standings (match W-L, set W-L, point %), schedule with work teams, results, and **Future**:
   where 1st, 2nd, 3rd… go next — with fixed bracket slots that's the actual match, time, court and opponent.
+  Each section collapses (or **Expand all / Collapse all**), and a drop-down at the top jumps to any
+  schedule in the division: every pool, the Swiss, play-ins and brackets.
 - **Bracket page:** a tree with connecting lines, scrolling sideways, a "Set scores" toggle, full screen, and
-  previous/next bracket buttons. Projected brackets are labeled until pool play is final.
+  the same schedule drop-down. Lines show what they wait on ("Winner of M39", "3rd Swiss") until decided.
 - **Grid:** courts down the side, time across the top, each match placed at its time. Filter by day,
   division or team; zoom between 15- and 45-minute columns; a red line marks now. Each match's ⋮ menu links
   to the teams, its pool or bracket, the court, and the stream when there is one.
-- **More:** About Event (logo, dates, venue with a map link, and your About text) and Online Streaming
-  (shown only when a court or match has a stream link).
+- The old **Favorites** and **More** tabs now live on Home (their links redirect there). The event name in
+  the header goes Home; About Event and Online Streaming pages still exist and are linked from it.
 
 Behind the scenes:
 
@@ -379,7 +407,7 @@ Event day:
 ```
 src/
   app/
-    [slug]/              public event pages (Teams, Favorites, Divisions, Grid, More…)
+    [slug]/              public event pages (Home, Teams, Divisions, Grid…)
     api/t/[slug]/        live-update endpoints (rev, snapshot)
     admin/login/         organizer sign-in
     admin/(authed)/      all signed-in organizer screens

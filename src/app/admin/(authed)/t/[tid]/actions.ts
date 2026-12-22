@@ -1,6 +1,7 @@
 "use server";
 
 import { clubMismatches } from "@/lib/clubCheck";
+import { normalizeHome } from "@/lib/homeBlocks";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
@@ -9,6 +10,7 @@ import { courts, divisions, matches, pools, poolTeams, stages, teams, tournament
 import { bump } from "@/db/mutate";
 import { getSiteSettings, saveSiteSettings } from "@/db/site";
 import { requireAdmin } from "@/lib/session";
+import { LOCKED_MESSAGE, isLocked } from "@/lib/lock";
 import { divisionFromForm } from "@/lib/division";
 import { createDivision, deleteDivision, matchDivision } from "@/db/divisions";
 import { recomputeEstimates, ScheduleError } from "@/db/schedule";
@@ -69,6 +71,7 @@ const LOCKED_MSG = "The pool schedule already exists. Clear it on the Schedule t
 export async function updateTournament(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   const name = str(formData.get("name"));
   const startDate = str(formData.get("startDate"));
   if (!name || !startDate) done(path, "Name and start date are required.", "error");
@@ -128,6 +131,36 @@ export async function updatePublicSite(formData: FormData) {
   done(`${path}#public-site`, "Public site settings saved.");
 }
 
+/** Save the public home page layout (Settings → Home page). Allowed while locked: it doesn't touch the schedule. */
+export async function updateHomePage(formData: FormData) {
+  const t = await ctx(formData);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(str(formData.get("homeJson")) || "null");
+  } catch {
+    done(`/admin/t/${t.id}#home-page`, "Couldn't read the home page layout. Nothing was saved.", "error");
+  }
+  const home = raw === null ? undefined : normalizeHome(raw);
+  await db.transaction(async (tx) => {
+    await tx.update(tournaments).set({ settings: { ...t.settings, home } }).where(eq(tournaments.id, t.id));
+    await bump(tx, t.id);
+  });
+  revalidatePath(`/admin/t/${t.id}`, "layout");
+  done(`/admin/t/${t.id}#home-page`, home ? "Home page saved." : "Home page reset to the default layout.");
+}
+
+/** Event-day lock on/off (see lib/lock). */
+export async function updateLock(formData: FormData) {
+  const t = await ctx(formData);
+  const locked = formData.get("locked") === "on";
+  await db.update(tournaments).set({ settings: { ...t.settings, locked } }).where(eq(tournaments.id, t.id));
+  revalidatePath(`/admin/t/${t.id}`, "layout");
+  done(
+    `/admin/t/${t.id}#lock`,
+    locked ? "Locked for event day. Scores, Swiss draws, bracket lines and scoreboard overrides still work." : "Unlocked: the schedule, format and teams can be changed again.",
+  );
+}
+
 /** Advanced features on/off. Turning one off hides it from viewers; its per-court setup is kept. */
 export async function updateAdvancedFeatures(formData: FormData) {
   const t = await ctx(formData);
@@ -156,6 +189,7 @@ function safeUrl(raw: string): string {
 export async function updateCourts(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   let rows: { id?: number; name: string }[] = [];
   try {
     rows = JSON.parse(str(formData.get("courtsJson")) || "[]");
@@ -196,6 +230,7 @@ export async function updateCourts(formData: FormData) {
 export async function addDivision(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   try {
     const name = str(formData.get("name"));
     await db.transaction(async (tx) => {
@@ -216,6 +251,7 @@ export async function addDivision(formData: FormData) {
 export async function updateDivision(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   const id = intOr(formData.get("id"), 0);
   const name = str(formData.get("name"));
   if (!name) done(path, "Division name can't be empty.", "error");
@@ -236,6 +272,7 @@ export async function updateDivision(formData: FormData) {
 export async function removeDivision(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   try {
     const div = await db.transaction(async (tx) => {
       const d = await deleteDivision(tx, t.id, intOr(formData.get("id"), 0));
@@ -254,6 +291,7 @@ export async function removeDivision(formData: FormData) {
 export async function addTeam(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}/teams`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   const name = str(formData.get("name"));
   if (!name) done(path, "Team name is required.", "error");
   const { div, stage } = await formDivision(formData, t.id, path);
@@ -282,6 +320,7 @@ export async function addTeam(formData: FormData) {
 export async function updateTeam(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}/teams`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   const id = intOr(formData.get("id"), 0);
   const name = str(formData.get("name"));
   if (!name) done(path, "Team name can't be empty.", "error");
@@ -325,6 +364,7 @@ export async function updateTeam(formData: FormData) {
 export async function deleteTeam(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}/teams`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   const id = intOr(formData.get("id"), 0);
   const [team] = await db.select().from(teams).where(and(eq(teams.id, id), eq(teams.tournamentId, t.id)));
   if (!team) done(path, "Team not found.", "error");
@@ -346,6 +386,7 @@ function findPool<T extends { name: string }>(list: T[], label: string): T | und
 export async function importTeams(formData: FormData) {
   const t = await ctx(formData);
   const path = `/admin/t/${t.id}/teams`;
+  if (t.settings.locked) done(path, LOCKED_MESSAGE, "error");
   const mode = str(formData.get("mode")) === "replace" ? "replace" : "append";
   const { rows, errors } = parseTeamList(str(formData.get("csv")));
   if (rows.length === 0) done(path, "No teams found in the pasted text.", "error");
@@ -461,6 +502,7 @@ export interface TeamEdit {
  */
 export async function saveTeamsAction(tid: number, rows: TeamEdit[], deleted: number[] = []): Promise<{ ok: boolean; message: string }> {
   await requireAdmin();
+  if (await isLocked(tid)) return { ok: false, message: LOCKED_MESSAGE };
   const names = new Map<string, string>();
   for (const r of rows) {
     const n = r.name.trim();

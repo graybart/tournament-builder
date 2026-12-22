@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { describeScoreLink, normalizeScoreLink } from "@/lib/scoreLink";
 import { setCourtLinkAction } from "./actions";
 import { setHubCourtAction } from "./hub/actions";
+import { useLeaveGuard } from "@/components/admin/DirtyForm";
 
 interface CourtRow {
   id: number;
@@ -68,9 +69,15 @@ export function AdvancedPanel({ tid, slug, courts, streams, scoreboards }: { tid
 }
 
 /** The court number this court's unit reports through the hub. */
+/** The pill shown next to a field that hasn't been saved. */
+function Unsaved() {
+  return <span className="self-center rounded-full bg-warning px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-warning-foreground">Unsaved changes</span>;
+}
+
 function HubCourtField({ tid, courtId, initial }: { tid: number; courtId: number; initial: number | null }) {
   const [value, setValue] = useState(initial === null ? "" : String(initial));
   const [saved, setSaved] = useState(initial === null ? "" : String(initial));
+  useLeaveGuard(value.trim() !== saved);
   const [pending, start] = useTransition();
   const id = `hub-${courtId}`;
   return (
@@ -93,11 +100,12 @@ function HubCourtField({ tid, courtId, initial }: { tid: number; courtId: number
       </Label>
       <div className="flex gap-2">
         <Input id={id} value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0, 2))} inputMode="numeric" placeholder="Not on the hub" className="w-40" />
-        <Button type="submit" variant="outline" disabled={pending || value.trim() === saved}>
+        <Button type="submit" variant={value.trim() === saved ? "secondary" : "default"} disabled={pending || value.trim() === saved}>
           Save
         </Button>
+        {value.trim() !== saved && <Unsaved />}
       </div>
-      <p className="text-xs text-muted-foreground">The number this court&rsquo;s scoreboard unit sends. Leave it blank if the court has no unit.</p>
+      <p className="text-xs text-muted-foreground">The number this court&rsquo;s scoreboard unit sends. It starts as the court&rsquo;s own number; clear it if the court has no unit.</p>
     </form>
   );
 }
@@ -108,6 +116,7 @@ function LinkField({ tid, courtId, kind, initial }: { tid: number; courtId: numb
   const [saved, setSaved] = useState(initial ?? "");
   const [pending, start] = useTransition();
   const id = `${kind}-${courtId}`;
+  useLeaveGuard(value.trim() !== saved);
   const save = (v: string) =>
     start(async () => {
       const r = await setCourtLinkAction(tid, courtId, kind, v);
@@ -136,10 +145,11 @@ function LinkField({ tid, courtId, kind, initial }: { tid: number; courtId: numb
           inputMode="url"
           autoComplete="off"
         />
-        <Button type="submit" variant="outline" disabled={pending || value.trim() === saved}>
+        <Button type="submit" variant={value.trim() === saved ? "secondary" : "default"} disabled={pending || value.trim() === saved}>
           Save
         </Button>
       </div>
+      {value.trim() !== saved && <Unsaved />}
       {saved && (
         <div className="flex flex-wrap items-center gap-x-3 text-sm">
           <a href={kind === "score" ? (normalizeScoreLink(saved) ?? saved) : saved} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-link underline-offset-2 hover:underline">
@@ -200,12 +210,12 @@ function CourtCard({
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">{court.name}</CardTitle>
-        {scoreboards && court.hubCourt !== null && (
+        {scoreboards && !!court.hubCourt && (
           <CardDescription>
             Hub court {court.hubCourt} · {live ? `${boardSummary(live.state)} · ${fresh ? "live" : "last heard " + new Date(live.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "not heard yet"}
           </CardDescription>
         )}
-        {scoreboards && court.hubCourt !== null && <CardAction>{fresh ? <Badge variant="live">LIVE</Badge> : <Badge variant="secondary">IDLE</Badge>}</CardAction>}
+        {scoreboards && !!court.hubCourt && <CardAction>{fresh ? <Badge variant="live">LIVE</Badge> : <Badge variant="secondary">IDLE</Badge>}</CardAction>}
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         {streams && <LinkField tid={tid} courtId={court.id} kind="stream" initial={court.stream} />}

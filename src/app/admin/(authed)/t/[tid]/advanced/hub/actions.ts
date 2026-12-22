@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { db, type Tx } from "@/db/client";
 import { bump } from "@/db/mutate";
-import { confirmResult, dismissAlert, refreshCourt, setCourtMatch, setHubCourt, swapSides } from "@/db/hub";
+import { confirmResult, refreshCourt, setCourtMatch, setHubCourt, setMatchSide } from "@/db/hub";
+import { dismissNotification } from "@/db/notifications";
 import { VersionConflict } from "@/db/scores";
 import { requireAdmin } from "@/lib/session";
 import type { SetScore } from "@/engine/types";
@@ -34,11 +35,12 @@ export async function setCourtMatchAction(tid: number, courtId: number, matchId:
   });
 }
 
-export async function swapSidesAction(tid: number, courtId: number) {
+/** Which team the scoreboard's HOME score is in one set (teams may change ends between sets). */
+export async function setSetSideAction(tid: number, courtId: number | null, matchId: number, setIndex: number, homeIsTeamA: boolean) {
   return run(tid, async (tx) => {
-    await swapSides(tx, tid, courtId);
-    await refreshCourt(tx, tid, courtId);
-    return "Sides swapped.";
+    await setMatchSide(tx, tid, matchId, setIndex, homeIsTeamA);
+    if (courtId) await refreshCourt(tx, tid, courtId);
+    return `Set ${setIndex + 1}: sides saved.`;
   });
 }
 
@@ -62,11 +64,11 @@ export async function setHubCourtAction(tid: number, courtId: number, hubCourt: 
   );
 }
 
-export async function dismissAlertAction(tid: number, alertId: number) {
+export async function dismissAlertAction(tid: number, key: string) {
   return run(
     tid,
     async (tx) => {
-      await dismissAlert(tx, tid, alertId);
+      await dismissNotification(tx, tid, key);
       return "Dismissed.";
     },
     false,

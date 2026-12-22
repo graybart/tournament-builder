@@ -71,7 +71,13 @@ export function DivisionView({ divisionId, initialTab, initialRound }: { divisio
   const firstOpen = rounds.findIndex((r) => r.stages.some((s) => snap.matches.some((m) => m.stageId === s.id && m.status !== "final")));
   const [tab, setTab] = useState<Tab>(initialTab === "teams" || initialTab === "standings" ? initialTab : "schedule");
   const [round, setRound] = useState(initialRound !== undefined && initialRound < rounds.length ? initialRound : Math.max(0, firstOpen));
-  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const [expanded, setExpandedRaw] = useState<boolean | null>(null);
+  // Bumped on every show/hide-all so cards opened or closed by hand follow it too.
+  const [nonce, setNonce] = useState(0);
+  const setExpanded = (v: boolean) => {
+    setExpandedRaw(v);
+    setNonce((n) => n + 1);
+  };
 
   useEffect(() => {
     const u = new URL(window.location.href);
@@ -126,9 +132,13 @@ export function DivisionView({ divisionId, initialTab, initialRound }: { divisio
             <>
               <div className="flex items-center gap-2">
                 <Segmented className="min-w-0 flex-1" size="sm" label="Rounds" value={round} onChange={setRound} options={rounds.map((r) => ({ value: r.index, label: r.label }))} />
-                <Button variant="ghost" size="sm" onClick={() => setExpanded(!isExpanded)} className="shrink-0">
-                  {isExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
-                  {isExpanded ? "Collapse" : "Expand"}
+              </div>
+              <div className="-mt-1 flex justify-end gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setExpanded(true)} aria-pressed={isExpanded}>
+                  <ChevronsUpDown /> Show all standings
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setExpanded(false)} aria-pressed={!isExpanded}>
+                  <ChevronsDownUp /> Hide all standings
                 </Button>
               </div>
               {current && (
@@ -137,12 +147,12 @@ export function DivisionView({ divisionId, initialTab, initialRound }: { divisio
                     s.type === "pool"
                       ? view.poolsOfStage(s.id).map((p) => (
                           <li key={`p${p.id}`}>
-                            <PoolCard key={`${p.id}-${isExpanded}`} view={view} poolId={p.id} expanded={isExpanded} />
+                            <PoolCard key={`${p.id}-${isExpanded}-${nonce}`} view={view} poolId={p.id} expanded={isExpanded} />
                           </li>
                         ))
                       : [
                           <li key={`s${s.id}`}>
-                            <StageCard key={`${s.id}-${isExpanded}`} view={view} stage={s} expanded={isExpanded} />
+                            <StageCard key={`${s.id}-${isExpanded}-${nonce}`} view={view} stage={s} expanded={isExpanded} />
                           </li>,
                         ],
                   )}

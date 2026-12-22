@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useFormDirty } from "@/components/admin/DirtyForm";
+import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,15 +25,19 @@ type Props = React.ComponentProps<typeof Button> & {
 };
 
 /** Submit button that shows progress while its form's server action runs, with optional confirm step. */
-export function SubmitButton({ children, pendingText = "Saving…", confirm, confirmLabel, variant, ...rest }: Props) {
+export function SubmitButton({ children, pendingText = "Saving…", confirm, confirmLabel, variant: asked, className, ...rest }: Props) {
   const { pending } = useFormStatus();
+  // In a DirtyForm, a save button is secondary until something changes.
+  const dirty = useFormDirty();
+  const variant = asked ?? (dirty === null ? undefined : dirty ? "default" : "secondary");
   const ref = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const destructive = variant === "destructive" || variant === "outline-destructive";
-  return (
+  const button = (
     <>
       <Button
         ref={ref}
+        className={dirty === null ? className : undefined}
         type="submit"
         variant={variant}
         disabled={pending || rest.disabled}
@@ -79,5 +85,16 @@ export function SubmitButton({ children, pendingText = "Saving…", confirm, con
         </AlertDialog>
       )}
     </>
+  );
+  if (dirty === null) return button;
+  return (
+    <div className={cn("flex flex-wrap items-center gap-3", className)}>
+      {button}
+      {dirty && (
+        <span role="status" className="rounded-full bg-warning px-2.5 py-0.5 text-xs font-bold text-warning-foreground">
+          Unsaved changes
+        </span>
+      )}
+    </div>
   );
 }

@@ -2,7 +2,7 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "./client";
-import { courtBoards, tournaments } from "./schema";
+import { courtBoards, matches, tournaments } from "./schema";
 import type { BoardState } from "@/lib/board";
 
 export interface BoardView {
@@ -13,8 +13,8 @@ export interface BoardView {
   receivedAt: string;
   /** The match the console is scoring, if any. */
   matchId: number | null;
-  /** HOME is the match's team A. */
-  homeIsA: boolean;
+  /** Per set: HOME was the match's team A (missing sets keep the previous set's sides). */
+  sides: boolean[];
 }
 
 /** All board states for a tournament (by slug, for the public site). */
@@ -25,6 +25,10 @@ export async function getBoardsBySlug(slug: string): Promise<BoardView[] | null>
 }
 
 export async function getBoards(tournamentId: number): Promise<BoardView[]> {
-  const rows = await db.select().from(courtBoards).where(eq(courtBoards.tournamentId, tournamentId));
-  return rows.map((r) => ({ courtId: r.courtId, state: r.state, receivedAt: r.receivedAt.toISOString(), matchId: r.matchId, homeIsA: r.homeIsA }));
+  const rows = await db
+    .select({ b: courtBoards, sides: matches.homeSides })
+    .from(courtBoards)
+    .leftJoin(matches, eq(matches.id, courtBoards.matchId))
+    .where(eq(courtBoards.tournamentId, tournamentId));
+  return rows.map(({ b, sides }) => ({ courtId: b.courtId, state: b.state, receivedAt: b.receivedAt.toISOString(), matchId: b.matchId, sides: sides ?? [] }));
 }
