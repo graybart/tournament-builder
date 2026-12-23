@@ -19,7 +19,7 @@ export default async function LinkReportPage({ params }: { params: Promise<{ tok
   if (!hit || !m) {
     return (
       <ReportShell title="Report a score">
-        <Card className="p-6 text-center text-sm text-muted-foreground">This score link doesn’t work. It may have been replaced; ask the scorer’s table.</Card>
+        <Card className="p-6 text-center text-sm text-muted-foreground">This score link doesn’t work anymore. Ask the scorer’s table.</Card>
       </ReportShell>
     );
   }

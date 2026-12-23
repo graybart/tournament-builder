@@ -25,7 +25,7 @@ export function FavoritesView() {
           <Star className="size-7 text-gold" fill="currentColor" />
         </span>
         <h1 className="text-lg font-bold">No favorites yet</h1>
-        <p className="max-w-xs text-sm text-muted-foreground">Tap the star next to a team or club to keep its schedule here. Favorites stay on this device.</p>
+        <p className="max-w-xs text-sm text-muted-foreground">Tap the star on a team or club to follow it here.</p>
         <Button asChild>
           <Link prefetch={false} href={`${base(view)}/teams`}>
             Find a team

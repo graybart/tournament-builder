@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardList, EllipsisVertical, Info, ExternalLink, LayoutList, MapPin, MonitorPlay, Radio, Volleyball } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardList, EllipsisVertical, Info, ExternalLink, LayoutList, MapPin, MonitorPlay, Radio, Volleyball } from "lucide-react";
 import type { SnapMatch } from "@/lib/snapshot";
 import type { TeamRecord, View } from "@/lib/publicView";
 import { formatDayTime, formatTime } from "@/lib/time";
@@ -183,6 +183,26 @@ export function TeamLink({ view, id, children, className }: { view: View; id: nu
  * One match: number, time, court and label on top; both teams with set scores; the work team
  * underneath. `highlightTeamId` marks that team's row.
  */
+/** "Winner → Silver (M41) · Loser → Bronze (M45)" for a match whose teams go on to other brackets. */
+export function ExitsLine({ view, m, className }: { view: View; m: SnapMatch; className?: string }) {
+  const exits = view.exitsOf(m.id);
+  if (!exits.length) return null;
+  return (
+    <div className={cn("relative z-10 flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t px-3 py-1.5 text-xs text-muted-foreground", className)}>
+      {exits.map((e) => (
+        <span key={`${e.result}-${e.stage.id}-${e.seed}`} className="flex items-center gap-1">
+          <ArrowRight className="size-3.5" aria-hidden />
+          {e.result === "winner" ? "Winner" : "Loser"} to{" "}
+          <Link prefetch={false} href={hrefs.stage(view, e.stage.id)} className="font-semibold text-link underline-offset-2 hover:underline">
+            {e.stage.name}
+          </Link>
+          {e.match && <span>(M{e.match.number})</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function MatchCard({
   view,
   m,
@@ -294,6 +314,7 @@ export function MatchCard({
           )}
         </div>
       )}
+      <ExitsLine view={view} m={m} />
     </article>
   );
 }

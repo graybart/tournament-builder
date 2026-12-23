@@ -541,7 +541,7 @@ function ConnectionCard(p: {
         )}
         {!p.posting.ok && p.posting.error && <p className="text-sm text-destructive">{p.posting.error}</p>}
         <p className="text-xs text-muted-foreground">
-          Only one computer has the hub at a time; others see the same live details. Keep this page open on the scorer&rsquo;s-desk laptop with the hub plugged in. Closing it stops live scores; reopening it picks up where it left off.
+          Only one computer can have the hub at a time. Closing this page stops live scores until it&rsquo;s reopened.
         </p>
       </CardContent>
     </Card>
@@ -863,8 +863,7 @@ function ConfirmDialog({
         <DialogHeader>
           <DialogTitle>Confirm M{match.number}</DialogTitle>
           <DialogDescription>
-            Worked out from the scoreboard, using each set&rsquo;s sides. Check it against the scoresheet, fix anything that&rsquo;s off (the ⇄ button swaps a set), then confirm.
-            It counts in standings and brackets once confirmed.
+            Check it against the scoresheet (⇄ swaps a set&rsquo;s sides), then confirm.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">

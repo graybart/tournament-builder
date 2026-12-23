@@ -36,7 +36,7 @@ export default async function ReportIndex() {
           ))}
         </ul>
       ) : (
-        <Card className="items-center p-6 text-center text-sm text-muted-foreground">No tournament is taking scores from reporters right now. Admins report scores from the Scores tab.</Card>
+        <Card className="items-center p-6 text-center text-sm text-muted-foreground">No tournament is taking reported scores right now.</Card>
       )}
       <Button asChild variant="ghost" size="sm" className="self-center text-muted-foreground">
         <Link href="/admin/login?next=/report">Sign in with an account</Link>

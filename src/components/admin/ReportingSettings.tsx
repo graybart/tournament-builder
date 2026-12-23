@@ -26,12 +26,12 @@ export function ReportingSettings({ tid, slug, settings, hasPassword }: { tid: n
       >
         <input type="hidden" name="tid" value={tid} />
         <FieldGroup>
-          <SwitchRow id="rep-scorers" name="scorers" label="Scorer accounts" description="People you add under People → Scorers sign in with their own username and password." defaultChecked={!!settings.scorers} />
+          <SwitchRow id="rep-scorers" name="scorers" label="Scorer accounts" description="Scorers added under People sign in with their own accounts." defaultChecked={!!settings.scorers} />
           <SwitchRow
             id="rep-password"
             name="password"
             label="Reporting password"
-            description="Anyone with the event’s reporting password can report. They type their name, which goes in the score edit log."
+            description="Anyone with the password can report. They enter their name, which goes in the edit log."
             defaultChecked={!!settings.password}
           />
           <Field>
@@ -45,7 +45,7 @@ export function ReportingSettings({ tid, slug, settings, hasPassword }: { tid: n
             id="rep-links"
             name="links"
             label="Per-match links"
-            description="Every match gets its own secret link, for a QR code on its score sheet. Whoever has a match’s link can report that match only (they type their name)."
+            description="Each match gets a private link for a QR code on its score sheet. The link only reports that match."
             defaultChecked={!!settings.links}
           />
           {settings.links && (
@@ -57,7 +57,7 @@ export function ReportingSettings({ tid, slug, settings, hasPassword }: { tid: n
             id="rep-approval"
             name="approval"
             label="Admins approve reported scores"
-            description="Scores from scorers, the reporting password and match links wait on the Scores tab until an admin approves them. Off: they count right away (admins can still correct them)."
+            description="Reported scores wait on the Scores tab for approval. Off: they count right away."
             defaultChecked={!!settings.approval}
           />
           <SubmitButton className="self-start">Save score reporting</SubmitButton>

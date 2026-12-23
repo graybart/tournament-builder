@@ -191,7 +191,7 @@ export function ScheduleBoard({ tid, courts, matches, teams, pools, undo, defaul
         ))}
       </ToggleGroup>
 
-      <p className="text-sm text-muted-foreground">Tap a match, then tap “Place here” where it should go. On a computer you can also drag. Times are estimates from each court’s queue.</p>
+      <p className="text-sm text-muted-foreground">Tap a match, then “Place here”, or drag it. Times are estimates.</p>
 
       {(undo || movedCount > 0) && (
         <Alert>

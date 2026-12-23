@@ -103,8 +103,8 @@ export default async function FormatPage({ params, searchParams }: { params: Pro
         <div>
           <h2 className="text-xl font-bold">Format Builder</h2>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Lay out the day as rounds. Each round holds stages — pools, a Swiss, or brackets. Click a stage to set it up: who&rsquo;s in it, courts, times, scoring and
-            refs. Once it&rsquo;s built, the same panel&rsquo;s <strong>Live</strong> tab runs it: Swiss draws, pool ties, bracket lines.
+            Lay out the day as rounds of pools, Swiss and brackets. Click a stage to set it up. After it&rsquo;s built, its <strong>Live</strong> tab runs Swiss draws, pool
+            ties and bracket lines.
           </p>
         </div>
         <Button asChild variant="outline" size="sm">

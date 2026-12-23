@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Info, Maximize2, MonitorPlay } from "lucide-react";
 import type { View } from "@/lib/publicView";
 import { BOX_H, BOX_W, FOOT, GAP_X, HEAD, ROW, layoutBracket, type Placed } from "@/lib/bracketLayout";
@@ -18,8 +19,8 @@ import { BackLink, ScheduleSwitcher } from "./PoolsView";
 import { StandingsMini } from "./StandingsMini";
 
 const STATUS_TEXT = {
-  projected: "Teams are filled in as the matches that decide each line finish.",
-  set: "Seeds are set. Play hasn’t started.",
+  projected: "Teams fill in as earlier matches finish.",
+  set: "Seeded. Play hasn’t started.",
   underway: "In progress.",
   done: "Complete.",
 } as const;
@@ -69,19 +70,34 @@ export function BracketStageView({ stageId }: { stageId: number }) {
             {s.byes[r - 1] ? <p className="mt-2 text-sm text-muted-foreground italic">Bye: {view.teamName(s.byes[r - 1]!)}</p> : null}
           </Panel>
         ))}
-        {!rounds.length && <Empty>Round 1 will be posted when pool play is final.</Empty>}
+        {!rounds.length && <Empty>Round 1 is posted when pool play ends.</Empty>}
       </div>
       </CollapseGroup>
     );
   }
 
   const status = view.bracketStatus(stageId);
+  const exits = view.stageExits(stageId);
   return (
     <div className="flex flex-col gap-3">
       {header}
       <Alert>
         <Info />
-        <AlertDescription className="text-foreground">{STATUS_TEXT[status]}</AlertDescription>
+        <AlertDescription className="text-foreground">
+          {STATUS_TEXT[status]}
+          {exits.length > 0 && (
+            <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+              {exits.map((e) => (
+                <span key={`${e.result}-${e.stage.id}`}>
+                  {e.count} {e.result === "winner" ? (e.count === 1 ? "winner" : "winners") : e.count === 1 ? "loser" : "losers"} go to{" "}
+                  <Link prefetch={false} href={hrefs.stage(view, e.stage.id)} className="font-semibold text-link underline-offset-2 hover:underline">
+                    {e.stage.name}
+                  </Link>
+                </span>
+              ))}
+            </span>
+          )}
+        </AlertDescription>
       </Alert>
       <BracketTree view={view} stageId={stageId} />
     </div>
@@ -95,6 +111,11 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
   if (!ms.length) return <Empty>No bracket matches yet.</Empty>;
   const L = layoutBracket(ms);
   const pos = new Map(L.placed.map((p) => [p.m.id, p]));
+  // Matches whose teams leave this bracket (no next match here) get a box saying where they go.
+  const hasNext = new Set(L.edges.map((e) => e.from));
+  const exiting = L.placed.filter((p) => !hasNext.has(p.m.id) && view.exitsOf(p.m.id).length > 0);
+  const exitX = exiting.length ? Math.max(...exiting.map((p) => p.x)) + BOX_W + GAP_X : 0;
+  const width = exiting.length ? Math.max(L.width, exitX + EXIT_W) : L.width;
   const sideY = (p: Placed, side: "a" | "b") => p.y + 2 + HEAD + ROW * (side === "a" ? 0.5 : 1.5) + (side === "b" ? 1 : 0);
   const name = view.stageById.get(stageId)?.name ?? "Bracket";
 
@@ -114,7 +135,7 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
 
   const tree = (
     <div className="overflow-x-auto overscroll-x-contain rounded-xl border bg-card p-3 shadow-xs">
-      <div className="relative" style={{ width: L.width, height: L.height }}>
+      <div className="relative" style={{ width, height: L.height }}>
         {L.rounds.map((r) => {
           const first = view.firstStart(ms.filter((m) => m.round === r && m !== L.third));
           const sample = ms.find((m) => m.round === r && m !== L.third)!;
@@ -125,7 +146,16 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
             </div>
           );
         })}
-        <svg className="pointer-events-none absolute inset-0" width={L.width} height={L.height} aria-hidden>
+        <svg className="pointer-events-none absolute inset-0" width={width} height={L.height} aria-hidden>
+          {exiting.map((p) => (
+            <path
+              key={`exit-${p.m.id}`}
+              d={`M${p.x + BOX_W} ${p.y + BOX_H / 2}H${exitX}`}
+              fill="none"
+              stroke={p.m.status === "final" ? "var(--primary)" : "var(--input)"}
+              strokeWidth={p.m.status === "final" ? 2 : 1.5}
+            />
+          ))}
           {L.edges.map((e) => {
             const a = pos.get(e.from)!;
             const b = pos.get(e.to)!;
@@ -153,7 +183,12 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
         )}
         {L.placed.map((p) => (
           <div key={p.m.id} className="absolute" style={{ left: p.x, top: p.y, width: BOX_W, height: BOX_H }}>
-            <BracketBox view={view} m={p.m} setScores={setScores} />
+            <BracketBox view={view} m={p.m} setScores={setScores} exitNote={hasNext.has(p.m.id)} />
+          </div>
+        ))}
+        {exiting.map((p) => (
+          <div key={`exitbox-${p.m.id}`} className="absolute" style={{ left: exitX, top: p.y + (BOX_H - EXIT_H) / 2, width: EXIT_W, height: EXIT_H }}>
+            <ExitBox view={view} m={p.m} />
           </div>
         ))}
       </div>
@@ -179,7 +214,37 @@ function BracketTree({ view, stageId }: { view: View; stageId: number }) {
   );
 }
 
-function BracketBox({ view, m, setScores }: { view: View; m: SnapMatch; setScores: boolean }) {
+const EXIT_W = 176;
+const EXIT_H = 64;
+
+/** Where a match's winner and loser go in other brackets, e.g. "Winner → Silver · M41". */
+function ExitBox({ view, m }: { view: View; m: SnapMatch }) {
+  const w = winnerSide(m);
+  return (
+    <div className="flex h-full flex-col justify-center gap-1 rounded-lg border-2 border-dashed bg-card px-2.5 text-xs shadow-xs">
+      {view.exitsOf(m.id).map((e) => {
+        const team = w ? view.slotName(m, e.result === "winner" ? w : w === "a" ? "b" : "a").name : null;
+        return (
+          <div key={`${e.result}-${e.stage.id}-${e.seed}`} className="flex min-w-0 items-baseline gap-1">
+            <span className="shrink-0 font-semibold text-muted-foreground">{e.result === "winner" ? "Winner" : "Loser"} →</span>
+            <Link prefetch={false} href={hrefs.stage(view, e.stage.id)} className="truncate font-bold text-link underline-offset-2 hover:underline" title={team ?? undefined}>
+              {e.stage.name}
+            </Link>
+            {e.match && (
+              <Link prefetch={false} href={hrefs.match(view, e.match.id)} className="shrink-0 text-muted-foreground underline-offset-2 hover:underline">
+                M{e.match.number}
+              </Link>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function BracketBox({ view, m, setScores, exitNote }: { view: View; m: SnapMatch; setScores: boolean; exitNote?: boolean }) {
+  // A match that continues here but also sends a team elsewhere (e.g. losers to a consolation bracket).
+  const away = exitNote ? view.exitsOf(m.id) : [];
   const w = winnerSide(m);
   const stream = view.streamOf(m);
   const seedOf = (id: number | null) => (id ? (view.snap.seeds[m.stageId]?.find((s) => s.teamId === id)?.seed ?? null) : null);
@@ -242,7 +307,13 @@ function BracketBox({ view, m, setScores }: { view: View; m: SnapMatch; setScore
       <div className="border-t" />
       {row("b")}
       <div className="truncate border-t px-2 text-[11px] leading-[20px] text-muted-foreground" style={{ height: FOOT }}>
-        {view.workName(m) ? `Work: ${view.workName(m)!.name}` : m.review ? "Under review" : "\u00a0"}
+        {away.length
+          ? away.map((e) => `${e.result === "winner" ? "Winner" : "Loser"} → ${e.stage.name}`).join(" · ")
+          : view.workName(m)
+            ? `Work: ${view.workName(m)!.name}`
+            : m.review
+              ? "Under review"
+              : "\u00a0"}
       </div>
     </article>
   );

@@ -140,7 +140,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Fla
         })}
       </ul>
 
-      <Section title={<span className="flex items-center gap-2"><UserPlus className="size-5" /> Add an account</span>} description="Give them their username and starting password; they can change the password under My account.">
+      <Section title={<span className="flex items-center gap-2"><UserPlus className="size-5" /> Add an account</span>} description="They can change their password under My account.">
         <form action={createAccount} className="flex flex-col gap-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field className="gap-1.5">

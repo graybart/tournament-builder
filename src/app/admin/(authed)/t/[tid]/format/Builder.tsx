@@ -541,7 +541,7 @@ function RoundsView({
       <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center">
         <p className="font-semibold">No format yet</p>
         <p className="max-w-md text-sm text-muted-foreground">
-          Build the day round by round. Add what plays first (pools, a Swiss, or a bracket), then add what those teams go to next. Every slot says where its team comes from.
+          Add what plays first, then what those teams play next.
         </p>
         <AddMenu label="Add the first stage" onAdd={(k) => onAdd(k, null)} />
       </div>

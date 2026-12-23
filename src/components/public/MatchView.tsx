@@ -108,6 +108,21 @@ export function MatchView({ matchId }: { matchId: number }) {
         )}
         {fmt && <Row label="Format">{describeFormat(fmt)}</Row>}
         <Row label="Starting score">{fmt ? startLine(fmt) : "0-0"}</Row>
+        {view.exitsOf(m.id).map((e) => (
+          <Row key={`${e.result}-${e.stage.id}-${e.seed}`} label={e.result === "winner" ? "Winner goes to" : "Loser goes to"}>
+            <Link prefetch={false} href={hrefs.stage(view, e.stage.id)} className="text-link underline-offset-2 hover:underline">
+              {e.stage.name}
+            </Link>
+            {e.match && (
+              <>
+                {" · "}
+                <Link prefetch={false} href={hrefs.match(view, e.match.id)} className="text-link underline-offset-2 hover:underline">
+                  M{e.match.number}
+                </Link>
+              </>
+            )}
+          </Row>
+        ))}
         <Row label="Part of">
           <Link prefetch={false} href={home.href} className="text-link underline-offset-2 hover:underline">
             {view.label(m)}
@@ -166,7 +181,7 @@ function Scoreline({ view, m }: { view: View; m: SnapMatch }) {
         {side("b")}
       </div>
       {!m.sets.length && (
-        <p className="border-t px-4 py-2 text-sm text-muted-foreground">{m.status === "live" ? "Underway — scores appear here as they come in." : "Not played yet."}</p>
+        <p className="border-t px-4 py-2 text-sm text-muted-foreground">{m.status === "live" ? "In progress." : "Not played yet."}</p>
       )}
     </section>
   );

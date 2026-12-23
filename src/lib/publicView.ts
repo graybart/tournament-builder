@@ -48,6 +48,16 @@ export interface DivisionStandingRow {
 
 export const UPDATED_WINDOW_MS = 15 * 60_000;
 
+/** A match's winner or loser moving on to another stage. */
+export interface MatchExit {
+  result: "winner" | "loser";
+  stage: SnapStage;
+  /** Line in that stage. */
+  seed: number;
+  /** The match that line plays first, once scheduled. */
+  match: SnapMatch | null;
+}
+
 export class View {
   readonly teamById: Map<number, Snapshot["teams"][number]>;
   readonly stageById: Map<number, SnapStage>;
@@ -484,6 +494,48 @@ export class View {
         .sort((a, b) => a.round - b.round)
         .find((m) => [m.aSrc, m.bSrc].some((x) => x?.kind === "seed" && x.seed === seed)) ?? null
     );
+  }
+
+  private exitIndex: Map<number, MatchExit[]> | null = null;
+
+  /**
+   * Where a match's winner and loser go when that's another stage (a play-in feeding Silver and
+   * Bronze). Moves within the same bracket aren't included; the tree shows those.
+   */
+  exitsOf(matchId: number): MatchExit[] {
+    if (!this.exitIndex) {
+      const idx = new Map<number, MatchExit[]>();
+      for (const [sid, seeds] of Object.entries(this.snap.seeds)) {
+        const stage = this.stageById.get(Number(sid));
+        if (!stage) continue;
+        for (const x of seeds) {
+          if (x.slot?.kind !== "result") continue;
+          const from = this.matchById.get(x.slot.matchId);
+          if (!from || from.stageId === stage.id) continue;
+          const list = idx.get(from.id) ?? [];
+          list.push({ result: x.slot.result, stage, seed: x.seed, match: this.matchOfSeed(stage.id, x.seed) });
+          idx.set(from.id, list);
+        }
+      }
+      for (const list of idx.values()) list.sort((a, b) => (a.result === b.result ? 0 : a.result === "winner" ? -1 : 1));
+      this.exitIndex = idx;
+    }
+    return this.exitIndex.get(matchId) ?? [];
+  }
+
+  /** For a stage's header: how many winners and losers go to each later stage. */
+  stageExits(stageId: number): { result: "winner" | "loser"; stage: SnapStage; count: number }[] {
+    const out = new Map<string, { result: "winner" | "loser"; stage: SnapStage; count: number }>();
+    for (const m of this.snap.matches) {
+      if (m.stageId !== stageId) continue;
+      for (const e of this.exitsOf(m.id)) {
+        const k = `${e.result}:${e.stage.id}`;
+        const cur = out.get(k) ?? { result: e.result, stage: e.stage, count: 0 };
+        cur.count++;
+        out.set(k, cur);
+      }
+    }
+    return [...out.values()].sort((a, b) => (a.result === b.result ? a.stage.order - b.stage.order : a.result === "winner" ? -1 : 1));
   }
 
   private opponentOfSeed(m: SnapMatch, seed: number): string {

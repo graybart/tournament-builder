@@ -198,7 +198,7 @@ function BlockRow({
                 </Label>
               </span>
             )}
-            <FieldDescription>Each visitor&rsquo;s browser remembers what they opened or folded.</FieldDescription>
+            
           </div>
         )}
         {block.type === "custom" && (

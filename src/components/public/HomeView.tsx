@@ -137,8 +137,7 @@ function FavoritesBlock({ block }: { block: HomeBlock }) {
       ) : (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-card/60 px-6 py-6 text-center">
           <p className="max-w-sm text-sm text-muted-foreground">
-            Mark teams as favorites with the <Star className="inline size-4 text-gold" fill="currentColor" aria-label="star" /> and they&rsquo;ll show up here, with their next
-            match. Favorites stay on this device.
+            Tap the <Star className="inline size-4 text-gold" fill="currentColor" aria-label="star" /> on a team to follow it here.
           </p>
           <Button asChild size="sm" variant="outline">
             <Link prefetch={false} href={`${base(view)}/teams`}>

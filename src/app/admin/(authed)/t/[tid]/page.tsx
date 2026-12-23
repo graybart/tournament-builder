@@ -53,7 +53,7 @@ export default async function SettingsPage({
       <DirtyForm action={updateLock} id="lock">
         <Section
           title="Event-day lock"
-          description="Lock the tournament on event day so nothing gets moved by accident. While it’s locked, only score reporting, Swiss draws, bracket lines and scoreboard (hub) overrides are allowed."
+          description="Locks the schedule on event day. Scores, Swiss draws, bracket lines and hub overrides still work."
         >
           <input type="hidden" name="tid" value={t.id} />
           <FieldGroup>
@@ -237,7 +237,7 @@ export default async function SettingsPage({
       <DirtyForm action={updateAdvancedFeatures} id="advanced">
         <Section
           title="Advanced features"
-          description="Turn on extras for this tournament. Each one you turn on adds its settings to the Advanced Features tab, court by court."
+          description="Settings for these appear on the Advanced Features tab."
         >
           <input type="hidden" name="tid" value={t.id} />
           <FieldGroup className="group/adv">
@@ -245,14 +245,14 @@ export default async function SettingsPage({
               id="streamLinks"
               name="streamLinks"
               label="Stream links"
-              description="A live-stream link per court (or per match). Viewers get a Watch button and an Online Streaming page."
+              description="A stream link per court or match, with a Watch button for viewers."
               defaultChecked={!!s.streamLinks}
             />
             <SwitchRow
               id="liveScoreboards"
               name="liveScoreboards"
               label="Live scoreboards"
-              description="Show each court’s live score: from the court scoreboards through the USB hub at the scorer’s desk, or from another scoring app’s live page, like the iPhone Scoreboard app’s Live Display."
+              description="Live court scores from the USB scoreboard hub or another scoring app."
               defaultChecked={!!s.liveScoreboards}
             />
             {/* Only matters with live scoreboards; follows that switch as you flip it. */}
@@ -261,7 +261,7 @@ export default async function SettingsPage({
               id="autoLive"
               name="autoLive"
               label="Start matches from the scoreboard"
-              description="With live scoreboards on: when a court’s scoreboard records the first point of its match, mark that match Live (records the real start time). Results are never finalized automatically."
+              description="Marks a match Live at its first point. Results are never finalized automatically."
               defaultChecked={s.autoLive !== false}
             />
             </div>

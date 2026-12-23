@@ -73,7 +73,7 @@ export function StandingsMini({
         </TableBody>
       </Table>
       </div>
-      {rows.some(tied) && <p className="text-xs text-muted-foreground">* Still tied — organizers will decide the order.</p>}
+      {rows.some(tied) && <p className="text-xs text-muted-foreground">* Still tied. Organizers will set the order.</p>}
       {notes.length > 0 && (
         <Collapsible>
           <CollapsibleTrigger className="group flex min-h-9 items-center gap-1 text-sm font-semibold text-link">

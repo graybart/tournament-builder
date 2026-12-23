@@ -39,7 +39,7 @@ export default async function ScorerHubPage({ params }: { params: Promise<{ slug
         {ok ? (
           <>
             <p className="max-w-3xl text-sm text-muted-foreground">
-              Connect the USB hub and leave this page open. Court scores go to the scorer&rsquo;s table and the public site as they come in. Admins confirm each result.
+              Connect the USB hub and leave this page open. Admins confirm each result.
             </p>
             <HubConsole tid={t.id} runner />
           </>

@@ -48,8 +48,7 @@ export function AdvancedPanel({ tid, slug, courts, streams, scoreboards }: { tid
         {scoreboards && (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
             <span className="min-w-0 flex-1">
-              Live scores come from the scoreboard hub plugged into the scorer&rsquo;s-desk laptop. Give each court its <strong>Hub court #</strong> (the number its unit
-              reports), then open the Hub page in Chrome or Edge on that laptop.
+              Set each court&rsquo;s <strong>Hub court #</strong>, then open the Hub page in Chrome or Edge on the laptop with the hub plugged in.
             </span>
             <Button asChild>
               <Link href={`/admin/t/${tid}/advanced/hub`}>

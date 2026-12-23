@@ -23,8 +23,7 @@ export default async function HubPage({ params }: { params: Promise<{ tid: strin
           </Button>
           <h2 className="text-xl font-bold">Live scoring hub</h2>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Each court&rsquo;s scoreboard sends its score to the hub; this page passes it on. The app works out sets from the score history (it doesn&rsquo;t trust the
-            console&rsquo;s set buttons), flags scorer mistakes, and asks you to confirm each result. Nothing is finalized without you.
+            Court scoreboards send scores to the hub, and this page passes them on. Sets are worked out from the score history. You confirm each result.
           </p>
         </div>
       </div>

@@ -70,7 +70,7 @@ export function AboutView() {
           </CardContent>
         </Card>
       ) : (
-        <Empty>More event information will be posted here.</Empty>
+        <Empty>No event info yet.</Empty>
       )}
       <p className="text-center text-xs text-muted-foreground">Schedules and results run on {APP_NAME}.</p>
     </div>
@@ -81,7 +81,7 @@ export function StreamsView() {
   const { view, snap } = useLive();
   const courts = snap.courts.filter((c) => c.stream);
   const matchStreams = view.sorted(snap.matches.filter((m) => m.stream && m.status !== "final"));
-  if (!courts.length && !matchStreams.length) return <Empty>No streams have been posted for this event.</Empty>;
+  if (!courts.length && !matchStreams.length) return <Empty>No streams yet.</Empty>;
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-bold tracking-tight">Online Streaming</h1>

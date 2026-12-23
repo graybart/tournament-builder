@@ -67,8 +67,7 @@ export default async function MatchLinksPage({ params, searchParams }: { params:
       <Flash ok={sp.ok} error={sp.error} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-lg text-sm text-muted-foreground">
-          Each link lets whoever has it report that one match (they type their name). Print them as QR codes on the score sheets. Keep them private: anyone with a link can
-          report that match.
+          Print these as QR codes on the score sheets. Anyone with a link can report that match.
         </p>
         <span className="flex gap-2">
           <CsvButton filename={`${t.slug}-match-links.csv`} rows={[["Match", "Teams", "Court", "Link"], ...rows.map((r) => [`M${r.number}`, r.teams, r.court, r.url])]} />

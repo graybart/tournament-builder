@@ -41,7 +41,7 @@ function NewAccountFields({ prefix, passwordOptional }: { prefix: string; passwo
 /** Settings → People: this tournament's admins (site admins manage them) and its scorers. */
 export function TournamentPeople({ tid, siteAdmin, admins, scorers }: { tid: number; siteAdmin: boolean; admins: Person[]; scorers: Person[] }) {
   return (
-    <Section id="people" title="People" description="Site admins run every tournament. Add tournament admins who run only this one, and scorers who report its scores.">
+    <Section id="people" title="People" description="Tournament admins run only this tournament. Scorers report its scores.">
       <div className="flex flex-col gap-2">
         <h3 className="text-sm font-bold">Tournament admins</h3>
         {admins.length === 0 ? (
@@ -83,7 +83,7 @@ export function TournamentPeople({ tid, siteAdmin, admins, scorers }: { tid: num
               <form action={addTournamentAdmin} className="mt-2 flex flex-col gap-3 rounded-lg border p-3">
                 <input type="hidden" name="tid" value={tid} />
                 <NewAccountFields prefix="ta" passwordOptional />
-                <FieldDescription>Someone who already runs another tournament: just their username. Someone new: a username and a starting password (8+ characters) to give them.</FieldDescription>
+                <FieldDescription>For an existing tournament admin, just the username. For someone new, a username and starting password.</FieldDescription>
                 <SubmitButton size="sm" className="self-start">
                   Add tournament admin
                 </SubmitButton>
@@ -153,7 +153,7 @@ export function TournamentPeople({ tid, siteAdmin, admins, scorers }: { tid: num
             <form action={addScorer} className="mt-2 flex flex-col gap-3 rounded-lg border p-3">
               <input type="hidden" name="tid" value={tid} />
               <NewAccountFields prefix="sc" />
-              <FieldDescription>Give them the username and password. They sign in at /admin/login (or the report page) and can only report this tournament’s scores.</FieldDescription>
+              <FieldDescription>Scorers can only report this tournament’s scores.</FieldDescription>
               <SubmitButton size="sm" className="self-start">
                 Add scorer
               </SubmitButton>

@@ -97,7 +97,7 @@ export function ScoreEntryForm({
         {done ? <CheckCircle2 className="size-10 text-success" /> : <Clock className="size-10 text-live" />}
         <p className="text-lg font-bold">{done ? `M${number} is final.` : `Sent for approval.`}</p>
         <p className="text-sm text-muted-foreground">
-          {done ? "Thanks! The score is on the public site now." : "An admin at the scorer’s table will check it, then it goes on the public site."}
+          {done ? "The score is posted." : "It posts once an admin approves it."}
         </p>
         <p className="font-semibold tabular-nums">{sets.map((s) => `${s.a}–${s.b}`).join(", ")}</p>
       </div>
@@ -108,7 +108,7 @@ export function ScoreEntryForm({
     <form onSubmit={submit} className="flex flex-col gap-4">
       {alreadyReported && (
         <Alert>
-          <AlertDescription>A score for this match is already waiting for approval. You can still send yours; an admin approves one.</AlertDescription>
+          <AlertDescription>A score for this match is already waiting for approval.</AlertDescription>
         </Alert>
       )}
       <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
@@ -159,7 +159,7 @@ export function ScoreEntryForm({
 
       {!!format.startAt && (
         <p className="-mt-2 text-sm text-muted-foreground">
-          Enter each set&rsquo;s final score as shown on the scoreboard, including the {startText(format)!.replace(/^start /, "")} start (e.g. 25–19, not 21–15).
+          Enter the scoreboard totals, including the {startText(format)!.replace(/^start /, "")} start.
         </p>
       )}
 
@@ -195,7 +195,7 @@ export function ScoreEntryForm({
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="reporter-name">Your name</Label>
           <Input id="reporter-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} required minLength={2} />
-          <p className="text-xs text-muted-foreground">So the scorer’s table knows who sent it.</p>
+          
         </div>
       ) : (
         reporterName && <p className="text-sm text-muted-foreground">Reporting as {reporterName}.</p>

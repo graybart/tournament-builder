@@ -50,13 +50,13 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <Flash ok={sp.ok} error={sp.error} />
         {hubLink}
         {!r.scorers && !r.password && !hubLink ? (
-          <Card className="items-center p-6 text-center text-sm text-muted-foreground">Only the organizers report scores for this event.</Card>
+          <Card className="items-center p-6 text-center text-sm text-muted-foreground">Only organizers report scores for this event.</Card>
         ) : null}
         {r.password && (
           <Card>
             <CardHeader>
               <CardTitle>Report scores</CardTitle>
-              <CardDescription>Enter your name and the reporting password from the scorer’s table.</CardDescription>
+              <CardDescription>Get the reporting password from the scorer’s table.</CardDescription>
             </CardHeader>
             <CardContent>
               <form action={reporterSignIn}>
@@ -156,7 +156,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       <Flash ok={sp.ok} error={sp.error} />
       {hubLink}
       {!reportingOpen(r) && who.via === "admin" && (
-        <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Only admins can report right now. Let others in under Settings → Score reporting.</p>
+        <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Only admins can report right now (Settings → Score reporting).</p>
       )}
       {rows.length === 0 ? (
         <Card className="items-center p-6 text-center text-sm text-muted-foreground">No matches are waiting for a score.</Card>

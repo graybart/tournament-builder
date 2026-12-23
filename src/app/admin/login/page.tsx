@@ -28,8 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <CardHeader className="text-center">
             <CardTitle className="text-xl">Set up the owner account</CardTitle>
             <CardDescription>
-              First time here: enter the setup password (the site’s <code>ADMIN_PASSWORD</code>) and choose your own username and password. After this, everyone signs in with
-              their own account and the setup password isn’t used again.
+              Enter the setup password (<code>ADMIN_PASSWORD</code>), then pick your username and password. The setup password only works once.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -68,7 +67,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-xl">Sign in</CardTitle>
-            <CardDescription>Admins and scorers sign in with their own account.</CardDescription>
           </CardHeader>
           <CardContent>
             <form action={login}>
@@ -81,7 +79,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 <Field>
                   <FieldLabel htmlFor="password">Password</FieldLabel>
                   <Input id="password" name="password" type="password" autoComplete="current-password" required />
-                  <FieldDescription>Forgot it? Ask an admin to set a new one.</FieldDescription>
+                  <FieldDescription>Forgot it? Ask an admin to reset it.</FieldDescription>
                 </Field>
                 <SubmitButton size="lg" pendingText="Signing in…">
                   Sign in

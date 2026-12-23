@@ -162,7 +162,7 @@ export function GridView() {
           </div>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Times with ~ are estimates and move as courts run early or late. Tap a court for its full list.</p>
+      <p className="text-xs text-muted-foreground">~ means estimated.</p>
     </div>
   );
 }

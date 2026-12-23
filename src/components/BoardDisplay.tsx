@@ -58,7 +58,7 @@ export function BoardPanel({ board, leftLabel, rightLabel, format }: { board: Li
           ))}
         </p>
       )}
-      <p className="text-center text-[11px] text-header-foreground/55">Straight from the court’s scoreboard. Official results are entered by the organizers.</p>
+      <p className="text-center text-[11px] text-header-foreground/55">Unofficial until the result is final.</p>
     </section>
   );
 }
