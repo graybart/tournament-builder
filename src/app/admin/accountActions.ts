@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accountTournaments, accounts, tournaments } from "@/db/schema";
-import { accountById, isSiteAdmin, normalizeUsername, usernameProblem, usernameTaken, type Account, type Role } from "@/db/accounts";
+import { accountById, isMemberRole, isSiteAdmin, normalizeUsername, usernameProblem, usernameTaken, type Account, type Role } from "@/db/accounts";
 import { SESSION_COOKIE, SESSION_TTL_SECONDS, signSession } from "@/lib/auth";
 import { hashPassword, passwordProblem, verifyPassword } from "@/lib/password";
 import { currentAccount, requireAdmin, requireSiteAdmin, type AdminSession } from "@/lib/session";
@@ -67,7 +67,7 @@ export async function createAccount(formData: FormData) {
 /** Load an account `me` may change, or redirect. */
 async function manageable(me: AdminSession, id: number, back: string) {
   const a = await accountById(id);
-  if (!a || a.role === "scorer") fail(back, "Account not found.");
+  if (!a || a.role === "scorer" || a.role === "hub") fail(back, "Account not found.");
   if (!mayManage(me.account, a!.role)) fail(back, "You can’t change that account.");
   return a!;
 }
@@ -160,20 +160,24 @@ async function currentOrLogin() {
 
 const peoplePath = (tid: number) => `/admin/t/${tid}#people`;
 
-/** Add a scorer for this tournament. Any admin of the tournament can. */
+/**
+ * Add a scorer or a hub-only account for this tournament. Any admin of the tournament can. Hub
+ * accounts can only open the hub page and keep the USB hub connected.
+ */
 export async function addScorer(formData: FormData) {
   const tid = intOr(formData.get("tid"), 0);
   await requireAdmin(tid);
+  const role = str(formData.get("role")) === "hub" ? "hub" : "scorer";
   const creds = await newCredentials(formData, peoplePath(tid));
-  await db.insert(accounts).values({ ...creds, role: "scorer", tournamentId: tid });
+  await db.insert(accounts).values({ ...creds, role, tournamentId: tid });
   revalidatePath(`/admin/t/${tid}`);
-  redirect(withFlash(peoplePath(tid), `Added scorer ${creds.name} (${creds.username}).`));
+  redirect(withFlash(peoplePath(tid), `Added ${role === "hub" ? "hub account" : "scorer"} ${creds.name} (${creds.username}).`));
 }
 
-/** A scorer of this tournament, or redirect. */
+/** A scorer or hub account of this tournament, or redirect. */
 async function scorerOf(tid: number, id: number) {
   const a = await accountById(id);
-  if (!a || a.role !== "scorer" || a.tournamentId !== tid) fail(peoplePath(tid), "Scorer not found.");
+  if (!a || !isMemberRole(a) || a.tournamentId !== tid) fail(peoplePath(tid), "Account not found.");
   return a!;
 }
 
@@ -185,12 +189,12 @@ export async function updateScorer(formData: FormData) {
   if (op === "delete") {
     await db.delete(accounts).where(eq(accounts.id, a.id));
     revalidatePath(`/admin/t/${tid}`);
-    redirect(withFlash(peoplePath(tid), `Removed scorer ${a.name}.`));
+    redirect(withFlash(peoplePath(tid), `Removed ${a.name}.`));
   }
   if (op === "toggle") {
     await db.update(accounts).set({ disabled: !a.disabled, sessionVersion: a.sessionVersion + 1 }).where(eq(accounts.id, a.id));
     revalidatePath(`/admin/t/${tid}`);
-    redirect(withFlash(peoplePath(tid), a.disabled ? `${a.name} can report scores again.` : `${a.name} is turned off and signed out.`));
+    redirect(withFlash(peoplePath(tid), a.disabled ? `${a.name} is turned on again.` : `${a.name} is turned off and signed out.`));
   }
   const password = rawStr(formData.get("password"));
   const problem = passwordProblem(password);
@@ -213,7 +217,7 @@ export async function addTournamentAdmin(formData: FormData) {
   if (existing[0]) {
     const a = existing[0];
     if (isSiteAdmin(a)) fail(back, `${a.name} is a site admin and already runs every tournament.`);
-    if (a.role === "scorer") fail(back, `“${username}” is a scorer account. Use a different username.`);
+    if (isMemberRole(a)) fail(back, `“${username}” is a ${a.role === "hub" ? "hub" : "scorer"} account. Use a different username.`);
     id = a.id;
   } else {
     if (!mayManage(me.account, "event_admin")) fail(back, "You can’t add tournament admins.");

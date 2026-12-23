@@ -8,12 +8,16 @@ import { ScheduleError } from "./schedule";
 import { validateSets } from "@/engine/score";
 import type { ReportingSettings, SetScore } from "@/engine/types";
 import { randomToken } from "@/lib/password";
+import { reportingOf } from "@/lib/reporting";
 
 export type ReportVia = "scorer" | "password" | "link";
 const VIA_LABEL: Record<ReportVia, string> = { scorer: "scorer", password: "reporting password", link: "match link" };
 
-/** Is anyone besides admins allowed to report scores in this tournament? */
-export const reportingOpen = (r: ReportingSettings | undefined) => !!(r?.scorers || r?.password || r?.links);
+/** Does a score from this kind of reporter wait for an admin? Admins' scores never do. */
+export function needsApproval(r: ReportingSettings | undefined, via: ReportVia | "admin"): boolean {
+  const x = reportingOf(r);
+  return via === "scorer" ? x.scorerApproval : via === "password" ? x.passwordApproval : via === "link" ? x.linkApproval : false;
+}
 
 export interface ReportInput {
   matchId: number;
@@ -49,7 +53,7 @@ export async function submitReport(tx: Tx, tournamentId: number, input: ReportIn
   if (errors.length) throw new ScheduleError(errors.join(" "));
 
   const reporter = input.reporter.trim().slice(0, 60) || "Unknown";
-  const approval = input.via !== "admin" && !!row.settings.reporting?.approval;
+  const approval = needsApproval(row.settings.reporting, input.via);
   if (approval) {
     // A newer report replaces the same person's earlier one still waiting.
     await tx
@@ -160,12 +164,13 @@ export async function regenerateReportTokens(tx: Tx, tournamentId: number) {
 export async function matchByToken(tx: Tx, token: string) {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(token)) return null;
   const [row] = await tx
-    .select({ matchId: matches.id, tournamentId: divisions.tournamentId, settings: tournaments.settings })
+    .select({ matchId: matches.id, tournamentId: divisions.tournamentId, settings: tournaments.settings, qrPasswordSealed: tournaments.qrPasswordSealed })
     .from(matches)
     .innerJoin(stages, eq(stages.id, matches.stageId))
     .innerJoin(divisions, eq(divisions.id, stages.divisionId))
     .innerJoin(tournaments, eq(tournaments.id, divisions.tournamentId))
     .where(eq(matches.reportToken, token));
-  if (!row || !row.settings.reporting?.links) return null;
-  return { matchId: row.matchId, tournamentId: row.tournamentId };
+  const r = reportingOf(row?.settings.reporting);
+  if (!row || r.mode !== "links") return null;
+  return { matchId: row.matchId, tournamentId: row.tournamentId, passwordRequired: r.linkPassword, approval: r.linkApproval, qrPasswordSealed: row.qrPasswordSealed };
 }

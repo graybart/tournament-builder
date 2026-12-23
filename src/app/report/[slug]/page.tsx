@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
 import { ChevronRight, LogOut, Radio } from "lucide-react";
 import { apiHubRunner } from "@/lib/apiAuth";
+import { needsApproval } from "@/db/reports";
 import { db, type Tx } from "@/db/client";
 import { scoreReports, tournaments } from "@/db/schema";
 import { getScheduleView } from "@/db/queries";
 import { sideLabels } from "@/db/format";
-import { reportingOpen } from "@/db/reports";
+import { reportingOf } from "@/lib/reporting";
 import { currentReporter } from "@/lib/reporter";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -31,12 +32,12 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const [t] = await db.select().from(tournaments).where(eq(tournaments.slug, slug));
   if (!t) notFound();
-  const r = t.settings.reporting ?? {};
+  const r = reportingOf(t.settings.reporting);
   const who = await currentReporter(t);
   // Scorers who may keep the USB hub running get a link to it.
   const runner = await apiHubRunner(t.id);
   const hubLink =
-    runner && runner.account.role === "scorer" ? (
+    runner && runner.account.role === "hub" ? (
       <Button asChild variant="outline" className="self-start">
         <Link href={`/report/${t.slug}/hub`}>
           <Radio /> Run the live scoring hub
@@ -49,14 +50,14 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       <ReportShell title={t.name}>
         <Flash ok={sp.ok} error={sp.error} />
         {hubLink}
-        {!r.scorers && !r.password && !hubLink ? (
-          <Card className="items-center p-6 text-center text-sm text-muted-foreground">Only organizers report scores for this event.</Card>
+        {r.mode === "links" && !hubLink ? (
+          <Card className="items-center p-6 text-center text-sm text-muted-foreground">Scores for this event are reported with the QR code on each score sheet.</Card>
         ) : null}
-        {r.password && (
+        {r.mode === "password" && (
           <Card>
             <CardHeader>
               <CardTitle>Report scores</CardTitle>
-              <CardDescription>Get the reporting password from the scorer’s table.</CardDescription>
+              <CardDescription>Get the scoring password from the scorer’s table.</CardDescription>
             </CardHeader>
             <CardContent>
               <form action={reporterSignIn}>
@@ -67,7 +68,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                     <Input id="name" name="name" autoComplete="name" required minLength={2} maxLength={60} />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="password">Reporting password</FieldLabel>
+                    <FieldLabel htmlFor="password">Scoring password</FieldLabel>
                     <Input id="password" name="password" type="password" autoComplete="off" required />
                   </Field>
                   <SubmitButton size="lg" pendingText="Checking…">
@@ -78,8 +79,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
             </CardContent>
           </Card>
         )}
-        <Button asChild variant={r.password ? "ghost" : "default"} size={r.password ? "sm" : "lg"} className={cn(r.password && "self-center text-muted-foreground")}>
-          <Link href={`/admin/login?next=${encodeURIComponent(`/report/${t.slug}`)}`}>{r.scorers ? "Sign in with a scorer or admin account" : "Organizer sign in"}</Link>
+        <Button asChild variant={r.mode === "scorers" ? "default" : "ghost"} size={r.mode === "scorers" ? "lg" : "sm"} className={cn(r.mode !== "scorers" && "self-center text-muted-foreground")}>
+          <Link href={`/admin/login?next=${encodeURIComponent(`/report/${t.slug}`)}`}>{r.mode === "scorers" ? "Sign in with a scorer or admin account" : "Organizer sign in"}</Link>
         </Button>
       </ReportShell>
     );
@@ -141,7 +142,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <p className="text-sm text-muted-foreground">
           Signed in as <strong className="text-foreground">{who.name}</strong>
           {who.via === "admin" ? " (admin)" : ""}.{" "}
-          {who.via !== "admin" && r.approval ? "Scores you send wait for an admin to approve them." : "Scores you send count right away."}
+          {needsApproval(t.settings.reporting, who.via) ? "Scores you send wait for an admin to approve them." : "Scores you send count right away."}
           {who.via === "admin" && (
             <>
               {" "}
@@ -155,9 +156,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
     >
       <Flash ok={sp.ok} error={sp.error} />
       {hubLink}
-      {!reportingOpen(r) && who.via === "admin" && (
-        <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Only admins can report right now (Settings → Score reporting).</p>
-      )}
+
       {rows.length === 0 ? (
         <Card className="items-center p-6 text-center text-sm text-muted-foreground">No matches are waiting for a score.</Card>
       ) : (

@@ -6,6 +6,7 @@ import { getScheduleView } from "@/db/queries";
 import { ensureReportTokens } from "@/db/reports";
 import { sideLabels } from "@/db/format";
 import { requireAdmin } from "@/lib/session";
+import { reportingOf } from "@/lib/reporting";
 import { regenerateLinks } from "../../reporting/actions";
 import { Flash, type FlashParams } from "@/components/Flash";
 import { SubNav } from "@/components/admin/SubNav";
@@ -33,11 +34,11 @@ export default async function MatchLinksPage({ params, searchParams }: { params:
       ]}
     />
   );
-  if (!t.settings.reporting?.links) {
+  if (reportingOf(t.settings.reporting).mode !== "links") {
     return (
       <div className="mx-auto max-w-xl">
         {nav}
-        <Card className="p-6 text-center text-sm text-muted-foreground">Per-match links are off. Turn them on in Settings → Score reporting.</Card>
+        <Card className="p-6 text-center text-sm text-muted-foreground">Per-match QR links are off (Settings → Score reporting).</Card>
       </div>
     );
   }

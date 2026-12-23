@@ -6,6 +6,7 @@ import { ChevronLeft } from "lucide-react";
 import { db } from "@/db/client";
 import { tournaments } from "@/db/schema";
 import { matchForReport } from "@/db/reportMatch";
+import { needsApproval } from "@/db/reports";
 import { currentReporter } from "@/lib/reporter";
 import { ReportShell } from "@/components/report/ReportShell";
 import { MatchReport } from "@/components/report/MatchReport";
@@ -29,7 +30,7 @@ export default async function ReportMatchPage({ params }: { params: Promise<{ sl
           <ChevronLeft /> All matches
         </Link>
       </Button>
-      <MatchReport m={m} target={{ kind: "session", slug, matchId: m.id }} approval={who.via !== "admin" && !!t.settings.reporting?.approval} reporterName={who.name} />
+      <MatchReport m={m} target={{ kind: "session", slug, matchId: m.id }} approval={needsApproval(t.settings.reporting, who.via)} reporterName={who.name} />
     </ReportShell>
   );
 }

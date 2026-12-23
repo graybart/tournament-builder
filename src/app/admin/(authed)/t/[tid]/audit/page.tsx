@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { reportingOf } from "@/lib/reporting";
 import Link from "next/link";
 import { getAuditLog, getScheduleView } from "@/db/queries";
 import { formatSets } from "@/engine/score";
@@ -36,7 +37,7 @@ export default async function AuditPage({
         items={[
           { href: `/admin/t/${view.tournament.id}/scores`, label: "Matches" },
           { href: `/admin/t/${view.tournament.id}/audit`, label: "Log" },
-          ...(view.tournament.settings.reporting?.links ? [{ href: `/admin/t/${view.tournament.id}/scores/links`, label: "Match links" }] : []),
+          ...(reportingOf(view.tournament.settings.reporting).mode === "links" ? [{ href: `/admin/t/${view.tournament.id}/scores/links`, label: "Match links" }] : []),
         ]}
       />
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Live scoring hub", robots: { index: 
 export const dynamic = "force-dynamic";
 
 /**
- * The hub for scorers: keeps the USB scoreboard hub connected and forwards court scores. Admins get
+ * The hub for hub-only accounts: keeps the USB scoreboard hub connected and forwards court scores. Admins get
  * the full hub page in Admin; this one can't override or confirm anything.
  */
 export default async function ScorerHubPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -45,7 +45,7 @@ export default async function ScorerHubPage({ params }: { params: Promise<{ slug
           </>
         ) : (
           <Card className="items-center gap-3 p-6 text-center text-sm text-muted-foreground">
-            {!t.settings.liveScoreboards ? "Live scoreboards are off for this tournament." : "Your account can’t run the hub for this tournament. Ask an admin to turn on “Scorers can run the hub”."}
+            {!t.settings.liveScoreboards ? "Live scoreboards are off for this tournament." : "Only admins and this tournament’s hub accounts can run the hub."}
             <Button asChild variant="outline" size="sm">
               <Link href={`/report/${slug}`}>Report scores instead</Link>
             </Button>

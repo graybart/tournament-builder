@@ -37,10 +37,10 @@ export async function login(formData: FormData) {
   }
   await db.update(accounts).set({ lastLoginAt: new Date() }).where(eq(accounts.id, account.id));
   (await cookies()).set(SESSION_COOKIE, await signSession(account), cookieOptions);
-  // Scorers go to their tournament's report page.
-  if (account.role === "scorer") {
+  // Scorers go to their tournament's report page; hub accounts to its hub page.
+  if (account.role === "scorer" || account.role === "hub") {
     const [t] = account.tournamentId ? await db.select({ slug: tournaments.slug }).from(tournaments).where(eq(tournaments.id, account.tournamentId)) : [];
-    redirect(t ? `/report/${t.slug}` : "/report");
+    redirect(t ? `/report/${t.slug}${account.role === "hub" ? "/hub" : ""}` : "/report");
   }
   redirect(safeNext);
 }

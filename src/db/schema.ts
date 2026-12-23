@@ -48,6 +48,10 @@ export const tournaments = pgTable("tournaments", {
   reportPasswordHash: text(),
   /** Bumped when the reporting password changes, so people signed in with the old one are signed out. */
   reportPasswordVersion: integer().notNull().default(0),
+  /** The scoring password, encrypted so admins can show it (lib/secretBox). Replaces reportPasswordHash. */
+  reportPasswordSealed: text(),
+  /** The password match (QR) links ask for when that's on, encrypted the same way. */
+  qrPasswordSealed: text(),
   /** Bumped on every write; public pages poll this as an ETag. */
   revision: integer().notNull().default(0),
   createdAt: createdAt(),
@@ -424,9 +428,10 @@ export type CourtBoard = typeof courtBoards.$inferSelect;
 
 /**
  * owner: site-wide, manages admins. admin: site-wide, runs every tournament. event_admin: runs only
- * the tournaments listed in account_tournaments. scorer: reports scores for one tournament.
+ * the tournaments listed in account_tournaments. scorer: reports scores for one tournament. hub:
+ * only runs the scoreboard hub page for one tournament.
  */
-export const accountRole = pgEnum("account_role", ["owner", "admin", "event_admin", "scorer"]);
+export const accountRole = pgEnum("account_role", ["owner", "admin", "event_admin", "scorer", "hub"]);
 
 export const accounts = pgTable(
   "accounts",
@@ -438,7 +443,7 @@ export const accounts = pgTable(
     name: text().notNull(),
     passwordHash: text().notNull(),
     role: accountRole().notNull(),
-    /** A scorer's tournament (scorers belong to exactly one). */
+    /** A scorer's or hub account's tournament (they belong to exactly one). */
     tournamentId: integer().references(() => tournaments.id, { onDelete: "cascade" }),
     disabled: boolean().notNull().default(false),
     /** Bumped to sign the account out everywhere (password reset, role change, disable). */

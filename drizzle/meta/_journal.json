@@ -113,6 +113,13 @@
       "when": 1797975280416,
       "tag": "0015_hub_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798041098744,
+      "tag": "0016_reporting_modes",
+      "breakpoints": true
     }
   ]
 }

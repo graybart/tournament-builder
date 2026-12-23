@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { reportingOf } from "@/lib/reporting";
 import { getScheduleView } from "@/db/queries";
 import { db, type Tx } from "@/db/client";
 import { sideLabels } from "@/db/format";
@@ -60,7 +61,7 @@ export default async function ScoresPage({ params }: { params: Promise<{ tid: st
       items={[
         { href: `/admin/t/${t.id}/scores`, label: "Matches" },
         { href: `/admin/t/${t.id}/audit`, label: "Log" },
-        ...(t.settings.reporting?.links ? [{ href: `/admin/t/${t.id}/scores/links`, label: "Match links" }] : []),
+        ...(reportingOf(t.settings.reporting).mode === "links" ? [{ href: `/admin/t/${t.id}/scores/links`, label: "Match links" }] : []),
       ]}
     />
   );

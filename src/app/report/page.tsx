@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { db } from "@/db/client";
 import { tournaments } from "@/db/schema";
 import { currentAccount } from "@/lib/session";
+import { reportingOf } from "@/lib/reporting";
 import { ReportShell } from "@/components/report/ReportShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,12 +17,12 @@ export const dynamic = "force-dynamic";
 /** Report scores: scorers go straight to their tournament; others pick a live one. */
 export default async function ReportIndex() {
   const me = await currentAccount();
-  if (me?.account.role === "scorer" && me.account.tournamentId) {
+  if ((me?.account.role === "scorer" || me?.account.role === "hub") && me.account.tournamentId) {
     const [t] = await db.select({ slug: tournaments.slug }).from(tournaments).where(eq(tournaments.id, me.account.tournamentId));
-    if (t) redirect(`/report/${t.slug}`);
+    if (t) redirect(`/report/${t.slug}${me.account.role === "hub" ? "/hub" : ""}`);
   }
   const live = (await db.select({ slug: tournaments.slug, name: tournaments.name, settings: tournaments.settings }).from(tournaments).where(eq(tournaments.isActive, true))).filter(
-    (t) => t.settings.reporting?.scorers || t.settings.reporting?.password,
+    (t) => reportingOf(t.settings.reporting).mode !== "links",
   );
   return (
     <ReportShell title="Report scores">

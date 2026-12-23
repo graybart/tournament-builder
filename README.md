@@ -270,10 +270,10 @@ come in: there's no device key or public endpoint for scores.
   hub details, and the same live courts (signal, console score, match being scored). Admins can
   **Kick them out**: that page lets go of the hub within seconds and says who disconnected it. A
   page that closes lets go at once; one that goes silent is released after 20 seconds.
-- **Scorers running the hub:** with **Settings → Scorers can run the hub** on, scorer accounts can
-  keep the hub connected at `/report/<link>/hub` (e.g. a spare computer at the desk). They see
-  everything but can't change which match a court scores, swap sides, confirm results or send
-  device commands. Admins still use the full Hub page.
+- **Hub-only accounts:** add one under Settings → People → Hub only for a spare computer at the desk.
+  It signs in straight to `/report/<link>/hub` and keeps the hub connected. It sees everything but
+  can't change scores, which match a court scores, sides, results or device commands. Admins still
+  use the full Hub page.
 - **Confirm result:** when a match is over on the scoreboard, the Hub page (and a banner on the
   Scores tab) offers a pre-filled, editable result. Confirming saves it like any score entry.
 - **Notifications** (all tournaments, not just scoreboards): the bell next to the tournament name
@@ -303,21 +303,28 @@ Everyone signs in with their own username and password at `/admin/login`.
 - **Tournament admin:** runs only the tournaments they're added to (no new tournaments, no deleting, no
   site-wide settings).
 - **Scorer:** belongs to one tournament and can only report its scores.
+- **Hub only:** belongs to one tournament and can only run its live scoring hub page.
 
 Owners and site admins manage accounts under **Accounts** (header). Each tournament's **Settings → People**
 lists its tournament admins (site admins add or remove them) and its scorers (any of its admins can add,
 turn off, reset or remove them). Anyone changes their own name and password under **My account**. Nobody's
 password is ever shown; a forgotten one is replaced by an admin, which also signs that person out.
 
-**Settings → Score reporting** decides who besides admins may report a tournament's final scores:
+**Settings → Score reporting** picks one way for people besides admins to report final scores:
 
-- **Scorer accounts** sign in and report on the report page.
-- **Reporting password:** anyone with it signs in on the report page with their name.
-- **Per-match links:** every match gets a secret link (`/r/…`) for a QR code on its score sheet; whoever has
-  it reports that one match, typing their name. Scores → **Match links** lists them (copy, CSV download,
-  or **New links** to cancel all the old ones).
-- **Admins approve reported scores:** on, reported scores wait in a box at the top of the Scores tab (and in
-  the bell) until an admin approves or rejects them; off, they count right away.
+- **Admins and scorer accounts:** scorers (Settings → People) sign in and report on the report page. To
+  keep reporting to admins only, don't add scorers. Toggle: scorer submissions need admin approval.
+- **Anyone with the scoring password:** they sign in on the report page with their name and the password.
+  Toggle: needs approval. Any admin can show the password (eye button) or change it; changing it signs out
+  everyone using the old one.
+- **Per-match QR links:** every match gets a secret link (`/r/…`) for a QR code on its score sheet; it
+  reports that one match. Toggles: require the QR password (its own password, shown and changed the same
+  way), and needs approval. Scores → **Match links** lists them (copy, CSV download, or **New links** to
+  cancel the old ones).
+
+Scores that need approval wait in a box at the top of the Scores tab (and in the bell) until an admin
+approves or rejects them. The scoring and QR passwords are stored encrypted with `SESSION_SECRET` so admins
+can view them; changing `SESSION_SECRET` means setting them again.
 
 The report page is `/report/<tournament-link-name>` (or `/report`, which lists live tournaments that take
 reports): a phone-friendly list of matches still needing a score, then one row of boxes per set with the same

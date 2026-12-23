@@ -23,10 +23,10 @@ export default async function LinkReportPage({ params }: { params: Promise<{ tok
       </ReportShell>
     );
   }
-  const [t] = await db.select({ name: tournaments.name, settings: tournaments.settings }).from(tournaments).where(eq(tournaments.id, hit.tournamentId));
+  const [t] = await db.select({ name: tournaments.name }).from(tournaments).where(eq(tournaments.id, hit.tournamentId));
   return (
     <ReportShell title={t!.name}>
-      <MatchReport m={m} target={{ kind: "link", token }} approval={!!t!.settings.reporting?.approval} />
+      <MatchReport m={m} target={{ kind: "link", token, password: hit.passwordRequired }} approval={hit.approval} />
     </ReportShell>
   );
 }

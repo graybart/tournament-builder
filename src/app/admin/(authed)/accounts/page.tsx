@@ -17,7 +17,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 export const metadata: Metadata = { title: "Accounts" };
 export const dynamic = "force-dynamic";
 
-const ROLE_HELP: Record<Exclude<Role, "scorer">, string> = {
+const ROLE_HELP: Record<Exclude<Role, "scorer" | "hub">, string> = {
   owner: "Everything, including adding and removing owners and site admins.",
   admin: "Runs every tournament and can add tournament admins.",
   event_admin: "Runs only the tournaments checked below.",
@@ -46,7 +46,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Fla
   const [list, all] = await Promise.all([listAdminAccounts(), listTournaments()]);
   const tournaments = all.map((t) => ({ id: t.id, name: t.name }));
   const owner = me.account.role === "owner";
-  const roles: Exclude<Role, "scorer">[] = owner ? ["owner", "admin", "event_admin"] : ["event_admin"];
+  const roles: Exclude<Role, "scorer" | "hub">[] = owner ? ["owner", "admin", "event_admin"] : ["event_admin"];
   const mayEdit = (r: Role) => owner || r === "event_admin";
 
   return (

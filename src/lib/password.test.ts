@@ -16,3 +16,13 @@ describe("password hashing", () => {
     expect(passwordProblem("long enough")).toBeNull();
   });
 });
+
+import { reportingOf } from "./reporting";
+describe("reportingOf", () => {
+  it("reads settings saved before modes", () => {
+    expect(reportingOf({ password: true, approval: true })).toMatchObject({ mode: "password", passwordApproval: true, scorerApproval: true });
+    expect(reportingOf({ links: true })).toMatchObject({ mode: "links", linkApproval: false });
+    expect(reportingOf(undefined)).toMatchObject({ mode: "scorers", scorerApproval: false });
+    expect(reportingOf({ mode: "password", passwordApproval: false, approval: true }).passwordApproval).toBe(false);
+  });
+});

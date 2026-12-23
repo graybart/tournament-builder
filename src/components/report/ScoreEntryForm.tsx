@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { submitLinkScoreAction, submitScoreAction, type SubmitResult } from "@/app/report/actions";
 
-type Target = { kind: "session"; slug: string; matchId: number } | { kind: "link"; token: string };
+type Target = { kind: "session"; slug: string; matchId: number } | { kind: "link"; token: string; password?: boolean };
 
 const NAME_KEY = "reporter-name";
 
@@ -44,6 +44,7 @@ export function ScoreEntryForm({
   const initialSets = format.mode === "best_of" ? Math.ceil(format.sets / 2) : format.sets;
   const [rows, setRows] = useState<{ a: string; b: string }[]>(() => Array.from({ length: initialSets }, () => ({ a: "", b: "" })));
   const [name, setName] = useState("");
+  const [qrPassword, setQrPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [confirmWarnings, setConfirmWarnings] = useState(false);
@@ -81,7 +82,7 @@ export function ScoreEntryForm({
         try {
           localStorage.setItem(NAME_KEY, name.trim());
         } catch {}
-        setResult(await submitLinkScoreAction(target.token, name, sets));
+        setResult(await submitLinkScoreAction(target.token, name, sets, qrPassword));
       } else setResult(await submitScoreAction(target.slug, target.matchId, sets));
     } catch {
       setResult({ ok: false, message: "Couldn’t send the score. Check your connection and try again." });
@@ -195,7 +196,14 @@ export function ScoreEntryForm({
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="reporter-name">Your name</Label>
           <Input id="reporter-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} required minLength={2} />
-          
+          {target.password && (
+            <>
+              <Label htmlFor="qr-password" className="mt-2">
+                Password
+              </Label>
+              <Input id="qr-password" type="password" value={qrPassword} onChange={(e) => setQrPassword(e.target.value)} autoComplete="off" required />
+            </>
+          )}
         </div>
       ) : (
         reporterName && <p className="text-sm text-muted-foreground">Reporting as {reporterName}.</p>
@@ -207,7 +215,7 @@ export function ScoreEntryForm({
         </Alert>
       )}
 
-      <Button type="submit" size="lg" disabled={pending || !sets.length || allErrors.length > 0 || (target.kind === "link" && name.trim().length < 2)}>
+      <Button type="submit" size="lg" disabled={pending || !sets.length || allErrors.length > 0 || (target.kind === "link" && (name.trim().length < 2 || (!!target.password && !qrPassword)))}>
         {pending ? <Loader2 className="animate-spin" /> : null}
         {approval ? "Send for approval" : "Send final score"}
       </Button>

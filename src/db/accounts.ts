@@ -11,11 +11,14 @@ export const ROLE_LABEL: Record<Role, string> = {
   admin: "Site admin",
   event_admin: "Tournament admin",
   scorer: "Scorer",
+  hub: "Hub only",
 };
 
 /** Owners and site admins run every tournament. */
 export const isSiteAdmin = (a: Pick<Account, "role">) => a.role === "owner" || a.role === "admin";
-export const isAdminRole = (a: Pick<Account, "role">) => a.role !== "scorer";
+export const isAdminRole = (a: Pick<Account, "role">) => a.role === "owner" || a.role === "admin" || a.role === "event_admin";
+/** Accounts that belong to one tournament: scorers and hub-only accounts. */
+export const isMemberRole = (a: Pick<Account, "role">) => a.role === "scorer" || a.role === "hub";
 
 export const normalizeUsername = (u: string) => u.trim().toLowerCase();
 /** Letters, digits, dot, dash, underscore; 3–40 characters. Returns an error message or null. */
@@ -86,10 +89,10 @@ export async function listTournamentPeople(tid: number) {
     .innerJoin(accounts, eq(accounts.id, accountTournaments.accountId))
     .where(eq(accountTournaments.tournamentId, tid))
     .orderBy(asc(accounts.username));
-  const scorers = await db
-    .select({ id: accounts.id, username: accounts.username, name: accounts.name, disabled: accounts.disabled, lastLoginAt: accounts.lastLoginAt })
+  const members = await db
+    .select({ id: accounts.id, username: accounts.username, name: accounts.name, disabled: accounts.disabled, lastLoginAt: accounts.lastLoginAt, role: accounts.role })
     .from(accounts)
-    .where(and(eq(accounts.role, "scorer"), eq(accounts.tournamentId, tid)))
+    .where(and(inArray(accounts.role, ["scorer", "hub"]), eq(accounts.tournamentId, tid)))
     .orderBy(asc(accounts.username));
-  return { admins, scorers };
+  return { admins, scorers: members.filter((m) => m.role === "scorer"), hubs: members.filter((m) => m.role === "hub") };
 }

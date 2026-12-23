@@ -87,8 +87,6 @@ export interface TournamentSettings {
   streamLinks?: boolean;
   /** Advanced features: live court scoreboards (devices like an ESP32, or another scoring app's live page). */
   liveScoreboards?: boolean;
-  /** Scorer accounts may keep the hub page running (they can't override or confirm anything). */
-  hubScorers?: boolean;
   /** Mark a match Live when its court's console reports the first point (default on). */
   autoLive?: boolean;
   /** Event-day lock: schedule, format, teams, courts and divisions can't change (scores, Swiss draws, bracket lines and hub overrides still can). */
@@ -99,14 +97,29 @@ export interface TournamentSettings {
   reporting?: ReportingSettings;
 }
 
+export type ReportingMode = "scorers" | "password" | "links";
+
+/**
+ * Who besides admins may report scores: scorer accounts, anyone with the scoring password, or
+ * per-match secret links (QR codes on score sheets). One mode at a time; admins always can.
+ */
 export interface ReportingSettings {
-  /** People with a Scorer account for this event. */
+  mode?: ReportingMode;
+  /** Scores from scorer accounts wait for an admin. */
+  scorerApproval?: boolean;
+  /** Scores sent with the scoring password wait for an admin. */
+  passwordApproval?: boolean;
+  /** Scores sent from match links wait for an admin. */
+  linkApproval?: boolean;
+  /** Match links also ask for the QR password. */
+  linkPassword?: boolean;
+  /** @deprecated before modes: kept so older settings still read. */
   scorers?: boolean;
-  /** Anyone with the event's reporting password (they type their name). */
+  /** @deprecated */
   password?: boolean;
-  /** Each match's own secret link (for QR codes on score sheets). */
+  /** @deprecated */
   links?: boolean;
-  /** Reported scores wait for an admin to approve them (off: they count right away). */
+  /** @deprecated */
   approval?: boolean;
 }
 

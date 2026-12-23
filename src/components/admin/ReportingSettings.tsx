@@ -1,68 +1,169 @@
+"use client";
+
+import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ExternalLink, QrCode } from "lucide-react";
-import type { ReportingSettings as RS } from "@/engine/types";
-import { updateReporting } from "@/app/admin/(authed)/t/[tid]/reporting/actions";
+import { useRouter } from "next/navigation";
+import { ExternalLink, Eye, EyeOff, Loader2, QrCode } from "lucide-react";
+import { toast } from "sonner";
+import type { ReportingMode } from "@/engine/types";
+import type { Reporting } from "@/lib/reporting";
+import { revealReportingPassword, setReportingPassword, updateReporting } from "@/app/admin/(authed)/t/[tid]/reporting/actions";
+import { cn } from "@/lib/utils";
 import { DirtyForm } from "@/components/admin/DirtyForm";
 import { Section, SwitchRow } from "@/components/admin/bits";
 import { SubmitButton } from "@/components/SubmitButton";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
-/** Settings → Score reporting: who besides admins may report, and whether their scores wait for approval. */
-export function ReportingSettings({ tid, slug, settings, hasPassword }: { tid: number; slug: string; settings: RS; hasPassword: boolean }) {
+const OPTIONS: { mode: ReportingMode; label: string; help: string }[] = [
+  { mode: "scorers", label: "Admins and scorer accounts", help: "To keep reporting to admins only, don’t add any scorers." },
+  { mode: "password", label: "Anyone with the scoring password", help: "They enter their name and the password on the report page." },
+  { mode: "links", label: "Per-match QR links", help: "Each match’s QR code reports that match only." },
+];
+
+/** Settings → Score reporting: one mode, with its own approval and password options. */
+export function ReportingSettings({ tid, slug, reporting, hasScoringPassword, hasQrPassword }: { tid: number; slug: string; reporting: Reporting; hasScoringPassword: boolean; hasQrPassword: boolean }) {
+  const [mode, setMode] = useState<ReportingMode>(reporting.mode);
   return (
     <DirtyForm action={updateReporting} id="reporting">
       <Section
         title="Score reporting"
         description={
           <>
-            Admins can always report scores. Let other people report too, on the{" "}
+            Who can report scores besides admins, on the{" "}
             <a href={`/report/${slug}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-link underline-offset-2 hover:underline">
               report page <ExternalLink className="size-3.5" />
-            </a>{" "}
-            (/report/{slug}).
+            </a>
+            .
           </>
         }
       >
         <input type="hidden" name="tid" value={tid} />
-        <FieldGroup>
-          <SwitchRow id="rep-scorers" name="scorers" label="Scorer accounts" description="Scorers added under People sign in with their own accounts." defaultChecked={!!settings.scorers} />
-          <SwitchRow
-            id="rep-password"
-            name="password"
-            label="Reporting password"
-            description="Anyone with the password can report. They enter their name, which goes in the edit log."
-            defaultChecked={!!settings.password}
-          />
-          <Field>
-            <FieldLabel htmlFor="rep-newPassword">{hasPassword ? "New reporting password" : "Reporting password"}</FieldLabel>
-            <Input id="rep-newPassword" name="newPassword" type="text" autoComplete="off" spellCheck={false} placeholder={hasPassword ? "Leave empty to keep the current one" : "At least 8 characters"} />
-            <FieldDescription>
-              {hasPassword ? "A password is set. It isn’t shown again; type a new one to replace it (that signs out everyone using the old one)." : "Needed when the reporting password is on."}
-            </FieldDescription>
-          </Field>
-          <SwitchRow
-            id="rep-links"
-            name="links"
-            label="Per-match links"
-            description="Each match gets a private link for a QR code on its score sheet. The link only reports that match."
-            defaultChecked={!!settings.links}
-          />
-          {settings.links && (
-            <Link href={`/admin/t/${tid}/scores/links`} className="-mt-2 inline-flex items-center gap-1.5 self-start text-sm font-semibold text-link underline-offset-2 hover:underline">
-              <QrCode className="size-4" /> See every match’s link
-            </Link>
-          )}
-          <SwitchRow
-            id="rep-approval"
-            name="approval"
-            label="Admins approve reported scores"
-            description="Reported scores wait on the Scores tab for approval. Off: they count right away."
-            defaultChecked={!!settings.approval}
-          />
-          <SubmitButton className="self-start">Save score reporting</SubmitButton>
-        </FieldGroup>
+        <RadioGroup name="mode" value={mode} onValueChange={(v) => setMode(v as ReportingMode)} className="gap-2" data-slot="field">
+          {OPTIONS.map((o) => {
+            const on = mode === o.mode;
+            return (
+              <div key={o.mode} className={cn("rounded-lg border p-3", on && "border-primary/60 bg-accent/40")}>
+                <Label htmlFor={`rep-${o.mode}`} className="flex items-start gap-3 leading-snug">
+                  <RadioGroupItem id={`rep-${o.mode}`} value={o.mode} className="mt-0.5" />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-semibold">{o.label}</span>
+                    <span className="text-sm font-normal text-muted-foreground">{o.help}</span>
+                  </span>
+                </Label>
+                {/* Every option's toggles stay in the form (hidden when not selected) so their values are kept. */}
+                <div className={cn("mt-3 flex flex-col gap-2 pl-8", !on && "hidden")}>
+                  {o.mode === "scorers" && (
+                    <SwitchRow id="rep-scorerApproval" name="scorerApproval" label="Scorer account submissions must be approved by an admin" defaultChecked={reporting.scorerApproval} />
+                  )}
+                  {o.mode === "password" && (
+                    <>
+                      <SwitchRow id="rep-passwordApproval" name="passwordApproval" label="Must be approved by an admin" defaultChecked={reporting.passwordApproval} />
+                      <PasswordRow tid={tid} which="scoring" label="Scoring password" isSet={hasScoringPassword} />
+                    </>
+                  )}
+                  {o.mode === "links" && (
+                    <>
+                      <SwitchRow id="rep-linkPassword" name="linkPassword" label="Require password" defaultChecked={reporting.linkPassword} />
+                      <PasswordRow tid={tid} which="qr" label="QR password" isSet={hasQrPassword} />
+                      <SwitchRow id="rep-linkApproval" name="linkApproval" label="Must be approved by an admin" defaultChecked={reporting.linkApproval} />
+                      {reporting.mode === "links" && (
+                        <Link href={`/admin/t/${tid}/scores/links`} className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-link underline-offset-2 hover:underline">
+                          <QrCode className="size-4" /> Match links
+                        </Link>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </RadioGroup>
+        <SubmitButton className="self-start">Save score reporting</SubmitButton>
       </Section>
     </DirtyForm>
+  );
+}
+
+/** "Scoring password: •••••••• [show] [Change]". Changing it saves right away. */
+function PasswordRow({ tid, which, label, isSet }: { tid: number; which: "scoring" | "qr"; label: string; isSet: boolean }) {
+  const router = useRouter();
+  const [shown, setShown] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [next, setNext] = useState("");
+  const [pending, start] = useTransition();
+
+  const toggle = () => {
+    if (shown !== null) return setShown(null);
+    start(async () => {
+      const r = await revealReportingPassword(tid, which);
+      if (r.ok) setShown(r.password);
+      else toast.error(r.message ?? "Couldn’t show the password.");
+    });
+  };
+  const save = () =>
+    start(async () => {
+      const r = await setReportingPassword(tid, which, next);
+      (r.ok ? toast.success : toast.error)(r.message);
+      if (r.ok) {
+        setOpen(false);
+        setNext("");
+        setShown(null);
+        router.refresh();
+      }
+    });
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+      <span className="font-medium">{label}:</span>
+      <span className={cn("min-w-24 font-mono", !isSet && "font-sans text-muted-foreground italic")} aria-live="polite">
+        {!isSet ? "Not set" : shown !== null ? shown : "••••••••"}
+      </span>
+      {isSet && (
+        <Button type="button" variant="ghost" size="icon" className="size-8" onClick={toggle} disabled={pending} aria-label={shown !== null ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>
+          {pending && shown === null ? <Loader2 className="animate-spin" /> : shown !== null ? <EyeOff /> : <Eye />}
+        </Button>
+      )}
+      <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={() => setOpen(true)}>
+        {isSet ? "Change" : "Set password"}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{isSet ? `Change ${label.toLowerCase()}` : `Set ${label.toLowerCase()}`}</DialogTitle>
+            <DialogDescription>{which === "scoring" ? "Anyone signed in with the old password is signed out." : "QR links ask for it when Require password is on."}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`new-${which}`}>New password</Label>
+            <Input
+              id={`new-${which}`}
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && next.length >= 8) {
+                  e.preventDefault();
+                  save();
+                }
+              }}
+            />
+            <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={save} disabled={pending || next.length < 8}>
+              {pending && <Loader2 className="animate-spin" />} Save password
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

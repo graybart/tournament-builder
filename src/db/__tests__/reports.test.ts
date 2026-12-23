@@ -119,11 +119,11 @@ describe.skipIf(!url)("score reporting", () => {
       const { t, ms } = await build(tx, false, true);
       expect(await ensureReportTokens(tx, t.id)).toBe(ms.length);
       const [m] = await tx.select().from(matches).where(eq(matches.id, ms[0]!.id));
-      expect(await matchByToken(tx, m!.reportToken!)).toEqual({ matchId: m!.id, tournamentId: t.id });
+      expect(await matchByToken(tx, m!.reportToken!)).toMatchObject({ matchId: m!.id, tournamentId: t.id, passwordRequired: false });
       await regenerateReportTokens(tx, t.id);
       expect(await matchByToken(tx, m!.reportToken!)).toBeNull();
       const [m2] = await tx.select().from(matches).where(eq(matches.id, ms[0]!.id));
-      await tx.update(tournaments).set({ settings: { ...t.settings, reporting: { links: false } } }).where(eq(tournaments.id, t.id));
+      await tx.update(tournaments).set({ settings: { ...t.settings, reporting: { mode: "scorers" } } }).where(eq(tournaments.id, t.id));
       expect(await matchByToken(tx, m2!.reportToken!)).toBeNull();
       expect(await matchByToken(tx, "bad token!")).toBeNull();
     });

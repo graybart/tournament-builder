@@ -14,15 +14,15 @@ export async function apiAdmin(tid: number): Promise<AdminSession | null> {
 
 /**
  * Who may feed the USB hub's messages in and read the hub view: the tournament's admins, and its
- * scorers when live scoreboards and "Scorers can run the hub" are on.
+ * hub-only accounts while live scoreboards are on.
  */
 export async function apiHubRunner(tid: number): Promise<AdminSession | null> {
   const s = await currentAccount();
   if (!s) return null;
   if (isAdminRole(s.account)) return (await canAdmin(s.account, tid)) ? s : null;
-  if (s.account.role !== "scorer" || s.account.tournamentId !== tid) return null;
+  if (s.account.role !== "hub" || s.account.tournamentId !== tid) return null;
   const [t] = await db.select({ settings: tournaments.settings }).from(tournaments).where(eq(tournaments.id, tid));
-  return t?.settings.liveScoreboards && t.settings.hubScorers ? s : null;
+  return t?.settings.liveScoreboards ? s : null;
 }
 
 export const unauthorized = () => Response.json({ error: "Sign in as an admin for this tournament." }, { status: 401 });

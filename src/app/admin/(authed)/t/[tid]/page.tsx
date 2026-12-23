@@ -11,6 +11,7 @@ import { requireAdmin } from "@/lib/session";
 import { isSiteAdmin, listTournamentPeople } from "@/db/accounts";
 import { TournamentPeople } from "@/components/admin/TournamentPeople";
 import { ReportingSettings } from "@/components/admin/ReportingSettings";
+import { reportingOf } from "@/lib/reporting";
 import { db } from "@/db/client";
 import { CourtsEditor } from "@/components/CourtsEditor";
 import { HomePageEditor } from "@/components/admin/HomePageEditor";
@@ -230,9 +231,9 @@ export default async function SettingsPage({
 
       <CourtsEditor tid={t.id} initial={courts.map((c) => ({ id: c.id, name: c.name }))} action={updateCourts} />
 
-      <ReportingSettings tid={t.id} slug={t.slug} settings={s.reporting ?? {}} hasPassword={!!t.reportPasswordHash} />
+      <ReportingSettings tid={t.id} slug={t.slug} reporting={reportingOf(s.reporting)} hasScoringPassword={!!(t.reportPasswordSealed || t.reportPasswordHash)} hasQrPassword={!!t.qrPasswordSealed} />
 
-      <TournamentPeople tid={t.id} siteAdmin={siteAdmin} admins={people.admins} scorers={people.scorers} />
+      <TournamentPeople tid={t.id} siteAdmin={siteAdmin} admins={people.admins} scorers={people.scorers} hubs={people.hubs} />
 
       <DirtyForm action={updateAdvancedFeatures} id="advanced">
         <Section
@@ -264,20 +265,6 @@ export default async function SettingsPage({
               description="Marks a match Live at its first point. Results are never finalized automatically."
               defaultChecked={s.autoLive !== false}
             />
-            </div>
-            <div className="group-has-[#liveScoreboards[data-state=unchecked]]/adv:hidden">
-              <SwitchRow
-                id="hubScorers"
-                name="hubScorers"
-                label="Scorers can run the hub"
-                description={
-                  <>
-                    Scorer accounts (Settings → People) can open the hub page at /report/{t.slug}/hub and keep it running, for example on a spare computer at the
-                    scorer&rsquo;s desk. They can&rsquo;t change which match a court scores, swap sides, confirm results or send device commands.
-                  </>
-                }
-                defaultChecked={!!s.hubScorers}
-              />
             </div>
             <SubmitButton className="self-start">Save advanced features</SubmitButton>
           </FieldGroup>
